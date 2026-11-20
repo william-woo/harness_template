@@ -56,10 +56,16 @@ F021 에서 **세 라운드 연속**, 같은 결함이 그 지적을 고친 바�
 
     python3 tests/mutation_guard.py                 # 변경-귀속 (기본, HEAD~1)
     python3 tests/mutation_guard.py --base <ref>    # 리뷰 base 와 같은 ref 를 쓴다
-    python3 tests/mutation_guard.py --all           # 전수 (느리다)
+    python3 tests/mutation_guard.py --all           # 전수 **측정** (느리다, 게이트 아님)
 
-`--base` 범위에서 생존이 1건이라도 있으면 exit 1 이다. 그것이 "이번 변경이 만든
-동작 중 아무 테스트도 요구하지 않는 것" 이다.
+게이트는 `--base` 뿐이고, **바뀐 줄 위의** 판정만 본다. 거기서 생존이 1건이라도
+있으면 exit 1 이고, 그것이 "이번 변경이 만든 동작 중 아무 테스트도 요구하지 않는
+것" 이다. 함수 단위로 넓히면 그 함수에 원래 있던 생존이 딸려 들어와, 주석 한 줄만
+고쳐도 빨개진다 — 레거시 부채를 게이트에 넣지 않는다(AC9)는 것과 정면으로 어긋난다.
+
+`--all` 은 그 레거시 부채의 **현재 수치**를 재는 용도이고 항상 exit 0 이다.
+수치를 이 문서에 적지 않는 이유는 적는 순간 낡기 때문이다 — 실제로 커밋 메시지에
+적힌 43 은 한 달 만에 실측 41 과 어긋났다. 알고 싶으면 명령을 돌린다.
 
 ## 덮지 못하는 것 (검사기를 더 똑똑하게 만들어 덮지 않는다)
 
@@ -68,8 +74,16 @@ F021 에서 **세 라운드 연속**, 같은 결함이 그 지적을 고친 바�
 - `CONCERN` 지점은 `--strict` 가 세지 않아 변이가 약하다 (메시지만 단언하는
   테스트는 안 죽는다)
 - 권한 기반 테스트가 skip 되는 환경(root)에서는 그 지점이 생존으로 보고된다
+- 라벨이 **이름으로 보이지 않는** 판정 — 변수에 담아 넘기거나(`lab = BLOCK`)
+  함수가 만들어 주는 경우. 둘째 인자 식 안의 `BLOCK`·`CONCERN` **이름**까지는
+  보지만(삼항 포함), 이름이 사라지면 못 본다
+- **이 파일 자신** — 변이 대상은 `lint.py` 이므로 이 도구의 코드는 변이로
+  관측되지 않는다. 그래서 `tests/test_mutation_guard.py` 를 따로 둔다
 
-이 넷은 규율과 리뷰의 몫으로 남긴다. 경계를 적어 두는 것이 경계를 넓히는 것보다 낫다.
+경계를 적어 두는 것이 경계를 넓히는 것보다 낫다. 다만 **출력 문구가 거짓이 되는**
+종류의 구멍은 적고 넘어가지 않는다 — 삼항 라벨이 그런 경우여서 도출 규칙을 넓혔다
+(QA 2026-11-20: 3-C Atlassian 가드의 판정 2건이 통째로 빠져 있었고, 그 자리에
+테스트 없는 BLOCK 을 넣어도 "모든 판정이 관측된다" 로 통과했다).
 """
 from __future__ import annotations
 
@@ -152,7 +166,19 @@ def _owner_of_line(tree) -> dict:
 
 
 def judgement_sites(src: str, allowed: set) -> list:
-    """`allowed` 안의 함수가 내는 BLOCK·CONCERN 판정 지점."""
+    """`allowed` 안의 함수가 내는 BLOCK·CONCERN 판정 지점.
+
+    라벨은 `_issue(checker, BLOCK, …)` 처럼 인자로 **그대로** 올 수도 있고,
+    `_issue(checker, PASS if ok else BLOCK, …)` 처럼 **식 안에** 있을 수도 있다.
+    둘째 인자가 `ast.Name` 일 때만 보던 판은 후자를 통째로 놓쳤다 — 그리고 그
+    형태가 하필 **3-C Atlassian 가드**의 판정 2건이었다 (`lint.py` 의 PreToolUse
+    배선 확인 · 훅 바이트 동일 확인). 실측(QA, 2026-11-20): 그 자리에 테스트 없는
+    BLOCK 을 넣고 돌려도 `생존 0 — 범위 안의 모든 판정이 테스트에 관측된다` 로
+    exit 0 이었다. 출력 문구가 거짓이 되는 종류의 구멍이라, 도출 규칙을 넓힌다.
+
+    둘째 인자 **식 전체**에서 라벨 이름을 찾는다. 한 식에 라벨이 둘이면
+    (`BLOCK if x else CONCERN`) 각각이 독립 변이 지점이다.
+    """
     tree = ast.parse(src)
     owner = _owner_of_line(tree)
     out = []
@@ -163,14 +189,13 @@ def judgement_sites(src: str, allowed: set) -> list:
         nm = f.id if isinstance(f, ast.Name) else getattr(f, "attr", None)
         if nm != "_issue" or len(n.args) < 2:
             continue
-        lab = n.args[1]
-        if not (isinstance(lab, ast.Name) and lab.id in ("BLOCK", "CONCERN")):
-            continue
         fn = owner.get(n.lineno, "?")
         if fn not in allowed:
             continue
-        out.append({"fn": fn, "label": lab.id, "line": lab.lineno,
-                    "col": lab.col_offset, "end_col": lab.end_col_offset})
+        for lab in ast.walk(n.args[1]):
+            if isinstance(lab, ast.Name) and lab.id in ("BLOCK", "CONCERN"):
+                out.append({"fn": fn, "label": lab.id, "line": lab.lineno,
+                            "col": lab.col_offset, "end_col": lab.end_col_offset})
     return sorted(out, key=lambda s: (s["line"], s["col"]))
 
 
@@ -208,9 +233,14 @@ def _run_one(task) -> dict:
             "sec": round(time.time() - t0, 1)}
 
 
-def changed_functions(repo: Path, base: str, funcs: dict) -> set:
-    """`base..HEAD` 가 건드린 줄을 품은 함수."""
-    diff = subprocess.run(["git", "diff", "-U0", f"{base}..HEAD", "--", _LINT_REL],
+def changed_lines(repo: Path, base: str) -> set:
+    """`base` 와 **현재 작업 트리** 사이에서 바뀐 `lint.py` 의 줄 번호.
+
+    `base..HEAD` 가 아니라 작업 트리와 비교한다 — 판정 지점은 작업 트리의 소스에서
+    뽑기 때문이다. HEAD 와 비교하면 커밋하지 않은 수정이 있을 때 줄 번호의 기준이
+    둘로 갈려 엉뚱한 지점이 범위에 든다. 트리가 깨끗하면 둘은 같다.
+    """
+    diff = subprocess.run(["git", "diff", "-U0", base, "--", _LINT_REL],
                           cwd=str(repo), capture_output=True, text=True).stdout
     changed: set = set()
     for line in diff.splitlines():
@@ -220,8 +250,37 @@ def changed_functions(repo: Path, base: str, funcs: dict) -> set:
         start, _, cnt = part.partition(",")
         start, cnt = int(start), int(cnt or 1)
         changed |= set(range(start, start + max(cnt, 1)))
+    return changed
+
+
+def owning_functions(funcs: dict, lines: set) -> set:
+    """`lines` 를 품은 함수. 변경이 **닿은** 범위이고, 게이트 범위가 아니다."""
     return {n for n, f in funcs.items()
-            if any(f.lineno <= l <= (f.end_lineno or f.lineno) for l in changed)}
+            if any(f.lineno <= l <= (f.end_lineno or f.lineno) for l in lines)}
+
+
+def verdict(n_survivors: int, measure_only: bool) -> int:
+    """생존 수 → exit code.
+
+    `--all`(측정)은 **게이트가 아니다**. 레거시 부채를 exit code 에 실으면 그 수치가
+    장부가 되고, 그 순간 이 도구 자신이 열 번째 공회전 형태가 된다 (AC9).
+    """
+    if measure_only:
+        return 0
+    return 1 if n_survivors else 0
+
+
+def split_scope(all_sites: list, lines: set, affected: set) -> tuple:
+    """판정 지점을 (게이트 대상, 참고) 로 가른다.
+
+    `main()` 안의 한 줄로 두지 않고 꺼낸 이유는 **이 가름이 AC9 자체**이기 때문이다.
+    함수 단위로 게이트하면 레거시 생존이 딸려 들어와 주석 한 줄에도 exit 1 이 난다.
+    변이 가드는 자기 코드를 변이하지 않으므로, 이 경계는 테스트로만 관측된다.
+    """
+    targets = [s for s in all_sites if s["line"] in lines]
+    nearby = [s for s in all_sites
+              if s["fn"] in affected and s["line"] not in lines]
+    return targets, nearby
 
 
 def main() -> int:
@@ -242,21 +301,32 @@ def main() -> int:
     allowed = _forward_closure(funcs, entries)
     all_sites = judgement_sites(src, allowed)
 
+    nearby: list = []
     if args.all:
         targets = all_sites
-        scope_note = "전수"
+        scope_note = "전수 (측정 — 게이트 아님)"
     else:
-        touched = changed_functions(repo, args.base, funcs)
+        lines = changed_lines(repo, args.base)
+        touched = owning_functions(funcs, lines)
         affected = _reverse_closure(funcs, touched)
-        targets = [s for s in all_sites if s["fn"] in affected]
-        scope_note = (f"변경 귀속 base={args.base} · 건드린 함수 {len(touched)} "
-                      f"→ 영향 {len(affected)}")
+        # 게이트는 **바뀐 줄 위의 판정**만 본다. 함수 단위로 잡으면 그 함수에
+        # 원래 있던 생존이 전부 딸려 들어와 exit 1 이 된다 — 이번 변경이 만들지
+        # 않은 빚으로 게이트가 빨개지는 것이고, AC9 가 금지하는 바로 그것이다
+        # (실측: 주석 한 줄만 넣어도 `대상 26 · 생존 26`, QA 2026-11-20).
+        # 새로 생기거나 고쳐진 판정은 정의상 바뀐 줄 위에 있으므로 손실이 없다.
+        targets, nearby = split_scope(all_sites, lines, affected)
+        scope_note = (f"변경 귀속 base={args.base} · 바뀐 줄 {len(lines)} "
+                      f"→ 건드린 함수 {len(touched)} → 영향 {len(affected)}")
         if touched:
             print(f"  건드린 함수: {', '.join(sorted(touched))}")
 
     print(f"게이트 진입점 {len(entries)} → 호출 폐포 {len(allowed)} 함수 "
           f"→ 판정 지점 {len(all_sites)}")
     print(f"범위: {scope_note} → 대상 {len(targets)}")
+    if nearby:
+        # 게이트 밖이라고 숨기지는 않는다 — 보이되 exit code 를 좌우하지 않는다.
+        print(f"  참고: 이 변경이 닿는 함수 안에 줄이 그대로인 판정 {len(nearby)}건 "
+              f"(기존 빚 — 게이트 밖)")
     if not targets:
         # **PASS 라고 말하지 않는다.** 범위가 0 인 것과 전부 관측되는 것은 다르다.
         print("대상 0 — 이 변경은 게이트 검사기의 판정에 닿지 않는다")
@@ -285,10 +355,17 @@ def main() -> int:
         print("\n생존 — 어떤 테스트도 이 판정을 요구하지 않는다:")
         for r in survivors:
             print(f"  L{r['line']:5d}  {r['label']:8s} {r['fn']}")
-        print("\n이 지점들이 BLOCK/CONCERN 을 내야 하는 상황을 단언하는 테스트를 쓰라.")
-        return 1
-    print("생존 0 — 범위 안의 모든 판정이 테스트에 관측된다")
-    return 0
+        if args.all:
+            print(f"\n전수 생존 {len(survivors)}/{len(results)} — 레거시 부채의 "
+                  f"현재 수치다. 게이트가 아니므로 exit 0 이다.")
+        else:
+            print("\n이 지점들이 BLOCK/CONCERN 을 내야 하는 상황을 단언하는 "
+                  "테스트를 쓰라.")
+    elif args.all:
+        print(f"전수 생존 0/{len(results)}")
+    else:
+        print("생존 0 — 바뀐 줄 위의 모든 판정이 테스트에 관측된다")
+    return verdict(len(survivors), args.all)
 
 
 if __name__ == "__main__":
