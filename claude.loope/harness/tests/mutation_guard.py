@@ -263,8 +263,15 @@ def changed_lines(repo: Path, base: str):
     읽혀 게이트가 `대상 0` · exit 0 으로 **조용히 통과**한다 — ref 오타 · shallow
     clone · 첫 커밋(기본값 `HEAD~1` 부재)에서 게이트가 늘 초록이 된다는 뜻이다
     (QA 2026-11-20 3차). 범위가 0 인 것과 범위를 못 구한 것은 다르다.
+
+    명령이 **성공해도** 헝크를 못 읽을 수 있다 (QA 4차). `diff.external` ·
+    `GIT_EXTERNAL_DIFF` 로 difftastic 류를 쓰면 `@@` 가 아예 안 나오고,
+    `color.ui=always` 면 `@@` 앞에 색 코드가 붙는다. 둘 다 사용자 전역 설정에
+    흔하다. `--no-ext-diff --no-color` 로 막고, 그래도 **파일은 다른데 헝크가
+    0** 이면 출력을 못 읽은 것이므로 `None` 으로 거부한다.
     """
-    proc = subprocess.run(["git", "diff", "-U0", base, "--", _LINT_REL],
+    cmd = ["git", "diff", "--no-ext-diff", "--no-color", "-U0"]
+    proc = subprocess.run(cmd + [base, "--", _LINT_REL],
                           cwd=str(repo), capture_output=True, text=True)
     if proc.returncode != 0:
         return None
@@ -277,6 +284,13 @@ def changed_lines(repo: Path, base: str):
         start, _, cnt = part.partition(",")
         start, cnt = int(start), int(cnt or 1)
         changed |= set(range(start, start + max(cnt, 1)))
+    if not changed:
+        # 교차 확인 — 파일이 다른데 헝크가 0 이면 **출력을 못 읽은 것**이지
+        # 바뀐 줄이 없는 것이 아니다. `--quiet` 는 차이가 있으면 1 을 낸다.
+        probe = subprocess.run(cmd + ["--quiet", base, "--", _LINT_REL],
+                               cwd=str(repo), capture_output=True, text=True)
+        if probe.returncode != 0:
+            return None
     return changed
 
 
@@ -308,6 +322,13 @@ def base_gate_closure(repo: Path, base: str, scratch: Path):
 
     그래서 "무엇이 게이트인가" 를 base 와 현재로 두 번 계산해 **새로 들어온 함수**
     를 가린다. 그 함수의 판정은 줄이 그대로여도 이번 변경이 게이트로 만든 것이다.
+
+    반환은 둘로 갈린다 —
+    * `None`: base 에 `lint.py` 가 **없다**. 그러면 모든 판정이 새것이고, diff 가
+      파일 전체를 추가로 보고하므로 줄 범위가 이미 전부를 덮는다. 안전하다.
+    * `RuntimeError`: 파일은 있는데 **분석하지 못했다**. 승격을 판별할 수 없으므로
+      호출자가 보고를 거부해야 한다. 경고만 내고 진행하면 "모르는 것을 0 으로
+      읽는" 같은 부류가 하나 열린 채로 남는다 (QA 4차 점검표).
     """
     out = subprocess.run(["git", "show", f"{base}:{_LINT_REL}"], cwd=str(repo),
                          capture_output=True, text=True)
@@ -316,14 +337,14 @@ def base_gate_closure(repo: Path, base: str, scratch: Path):
     path = scratch / "lint_at_base.py"
     path.write_text(out.stdout, encoding="utf-8")
     # 임의 시점의 소스를 읽어 들이는 **경계**다 — 옛 판이 지금 인터프리터에서
-    # import 되지 않을 수 있다. 실패하면 비교를 포기하고(None) 줄 기준만 쓴다.
+    # import 되지 않을 수 있다. 넓게 잡되 삼키지 않는다.
     try:
         mod = _load(path)
         entries = {mod._CHECKERS[c][1].__name__
                    for c in mod._GATE_CHECKERS if c in mod._CHECKERS}
         return _forward_closure(_functions(ast.parse(out.stdout)), entries)
-    except Exception:
-        return None
+    except Exception as exc:
+        raise RuntimeError(f"base({base}) 의 lint.py 를 분석하지 못했다: {exc}") from exc
 
 
 def split_scope(all_sites: list, lines: set, affected: set,
@@ -383,8 +404,12 @@ def main() -> int:
         # (실측: 주석 한 줄만 넣어도 `대상 26 · 생존 26`, QA 2026-11-20).
         # 줄만 보면 **게이트 승격**이 빠지므로 base 폐포와의 차집합을 함께 넣는다.
         import tempfile as _tf
-        with _tf.TemporaryDirectory() as _d:
-            base_allowed = base_gate_closure(repo, args.base, Path(_d))
+        try:
+            with _tf.TemporaryDirectory() as _d:
+                base_allowed = base_gate_closure(repo, args.base, Path(_d))
+        except RuntimeError as exc:
+            print(f"!! {exc} — 게이트 승격을 판별할 수 없으므로 보고하지 않는다")
+            return 2
         entered = (allowed - base_allowed) if base_allowed is not None else set()
         targets, nearby = split_scope(all_sites, lines, affected, entered)
         scope_note = (f"변경 귀속 base={args.base} · 바뀐 줄 {len(lines)} "
@@ -395,8 +420,9 @@ def main() -> int:
             print(f"  게이트에 새로 들어온 함수 {len(entered)}: "
                   f"{', '.join(sorted(entered))}")
         if base_allowed is None:
-            print(f"  ⚠️ base({args.base}) 의 게이트 폐포를 읽지 못했다 — "
-                  f"게이트 승격은 이번 판정에서 보이지 않는다")
+            # base 에 파일이 아예 없다 = 모든 판정이 새것이고, diff 가 파일 전체를
+            # 추가로 보고하므로 줄 범위가 이미 전부를 덮는다. 경고가 아니라 사실이다.
+            print(f"  base({args.base}) 에 lint.py 가 없다 — 모든 판정이 신규다")
 
     print(f"게이트 진입점 {len(entries)} → 호출 폐포 {len(allowed)} 함수 "
           f"→ 판정 지점 {len(all_sites)}")

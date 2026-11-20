@@ -24,6 +24,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -249,6 +250,60 @@ class ChangedLinesTest(unittest.TestCase):
         base = self._commit("a\nb\n", "base")
         self.assertEqual(mg.changed_lines(self.repo, base), set())
 
+    def _with_git_env(self, **cfg):
+        """git 설정을 환경변수로 주입한다 — 사용자 전역 설정을 흉내 낸다."""
+        env = {}
+        for i, (k, v) in enumerate(cfg.items()):
+            env[f"GIT_CONFIG_KEY_{i}"] = k.replace("__", ".")
+            env[f"GIT_CONFIG_VALUE_{i}"] = v
+        env["GIT_CONFIG_COUNT"] = str(len(cfg))
+        return unittest.mock.patch.dict(os.environ, env)
+
+    def test_외부_diff_도구나_색_설정에도_헝크를_읽는다(self):
+        """difftastic 류(`diff.external`)나 `color.ui=always` 는 사용자 전역
+        설정에 흔하다. 전자는 `@@` 를 아예 안 내고 후자는 앞에 색 코드를 붙여서,
+        헝크가 0 개로 읽히고 게이트가 `대상 0` · exit 0 이 됐다 (QA 4차).
+        """
+        base = self._commit("a\nb\nc\n", "base")
+        self._commit("a\nB2\nc\n", "둘째 줄")
+        for cfg in ({"diff__external": "true"}, {"color__ui": "always"},
+                    {"color__diff": "always"}):
+            with self.subTest(cfg=cfg), self._with_git_env(**cfg):
+                self.assertEqual(mg.changed_lines(self.repo, base), {2},
+                                 f"{cfg} 에서 헝크를 못 읽었다")
+        with self.subTest(cfg="GIT_EXTERNAL_DIFF"), \
+                unittest.mock.patch.dict(os.environ, {"GIT_EXTERNAL_DIFF": "true"}):
+            self.assertEqual(mg.changed_lines(self.repo, base), {2})
+
+    def test_git_이_실패하면_헝크가_보여도_믿지_않는다(self):
+        """returncode 검사와 헝크-0 교차확인은 **겹치지 않는다.**
+
+        bad ref 는 둘 다 잡지만, git 이 0 이 아닌 코드로 끝나면서 헝크를 일부만
+        뱉으면 교차확인은 통과한다 (헝크가 0 이 아니므로). 부분 출력을 범위로
+        믿으면 나머지 변경이 조용히 게이트 밖이 된다. 가짜 git 으로 그 상황을
+        만든다 — 실제 git 으로는 재현할 수 없는 경계다.
+        """
+        self._commit("a\nb\n", "base")
+        fake = self.repo / "fakebin"
+        fake.mkdir()
+        (fake / "git").write_text("#!/bin/sh\necho '@@ -1 +5,3 @@'\nexit 1\n",
+                                  encoding="utf-8")
+        (fake / "git").chmod(0o755)
+        with unittest.mock.patch.dict(
+                os.environ, {"PATH": f"{fake}:{os.environ['PATH']}"}):
+            self.assertIsNone(mg.changed_lines(self.repo, "HEAD"),
+                              "git 이 실패했는데 부분 출력을 범위로 믿었다")
+
+    def test_파일은_다른데_헝크가_0이면_None_이다(self):
+        """교차 확인. 위 넷은 막았지만 **모르는 원인**으로 출력을 못 읽을 수 있다.
+        `.gitattributes` 로 바이너리 취급시키면 git 은 성공하고 헝크는 0 이다 —
+        그때 빈 집합을 돌려주면 다시 조용히 통과한다."""
+        base = self._commit("a\nb\n", "base")
+        (self.repo / ".gitattributes").write_text("*.py binary\n", encoding="utf-8")
+        self._commit("a\nCHANGED\n", "바이너리 취급")
+        self.assertIsNone(mg.changed_lines(self.repo, base),
+                          "헝크를 못 읽었는데 '바뀐 줄 0' 으로 보고했다")
+
     def test_base_를_해석하지_못하면_None_이다(self):
         """**빈 집합과 구별해야 한다.** 빈 집합을 돌려주면 '바뀐 줄 0' 으로 읽혀
         게이트가 `대상 0` · exit 0 으로 조용히 통과한다 — ref 오타 · shallow
@@ -283,9 +338,13 @@ class FailOpenTest(unittest.TestCase):
                          "범위를 못 구했는데 '대상 0' 으로 보고했다")
 
     def test_정상_ref_는_거부되지_않는다(self):
-        """음성 대조 — 항상 거부하면 게이트가 아니라 벽이다."""
+        """음성 대조 — 항상 거부하면 게이트가 아니라 벽이다.
+
+        exit 0 을 요구하지 않는다. 작업 트리에 커밋하지 않은 무테스트 판정이
+        있으면 exit 1 이 **정상**이고, 그때 이 테스트가 빨개지면 안 된다
+        (QA 4차 비차단 관찰). 거부(2)가 아니라는 것만 본다."""
         r = self._run("--base", "HEAD")
-        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn(r.returncode, (0, 1), f"거부됐다:\n{r.stdout}")
         self.assertNotIn("해석하지 못했다", r.stdout)
 
 
@@ -360,12 +419,26 @@ class BaseGateClosureTest(unittest.TestCase):
             {"check_a", "check_b"})
         self.assertEqual(now - self._closure_at_base(), {"check_b"})
 
-    def test_읽지_못하면_None_이고_조용히_통과하지_않는다(self):
-        """없는 ref 를 주면 승격 비교를 포기한다. 포기했다는 사실 자체가
-        신호여야 하므로 빈 집합이 아니라 None 을 돌려준다."""
+    def test_base_에_파일이_없으면_None_이다(self):
+        """없는 ref · 파일 부재는 **안전한** 경우다 — 모든 판정이 새것이고
+        diff 가 파일 전체를 추가로 보고하므로 줄 범위가 이미 전부를 덮는다."""
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(
                 mg.base_gate_closure(self.repo, "nonexistent-ref", Path(d)))
+
+    def test_파일은_있는데_분석하지_못하면_거부한다(self):
+        """경고만 내고 진행하면 승격을 판별하지 못한 채 통과한다 — "모르는 것을
+        0 으로 읽는" 같은 부류가 하나 열린 채 남는다 (QA 4차 점검표)."""
+        self.f.write_text("def broken(:\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True,
+                       capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "깨진 판"], cwd=self.repo,
+                       check=True, capture_output=True)
+        broken = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo,
+                                capture_output=True, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(RuntimeError):
+                mg.base_gate_closure(self.repo, broken, Path(d))
 
 
 class OwningFunctionTest(unittest.TestCase):
