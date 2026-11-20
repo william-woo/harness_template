@@ -166,6 +166,23 @@ class ChangeScopeTest(unittest.TestCase):
         targets, _ = mg.split_scope(self.SITES, set(), {"touched"})
         self.assertEqual(targets, [])
 
+    def test_게이트에_새로_들어온_함수는_줄이_그대로여도_대상이다(self):
+        """QA 2026-11-20 반례 1. `_GATE_CHECKERS` 에 검사기 한 줄을 더하면 판정
+        지점이 69 → 75 로 늘지만 라벨 줄은 하나도 안 바뀐다. 줄만 보면
+        `대상 0 — 이 변경은 게이트 검사기의 판정에 닿지 않는다` 가 찍히고 그건
+        거짓이다 — 테스트 없는 판정 6건이 그대로 게이트가 된다."""
+        targets, nearby = mg.split_scope(self.SITES, set(), set(),
+                                         entered={"unrelated"})
+        self.assertEqual([s["line"] for s in targets], [90],
+                         "게이트 승격이 대상에 들어오지 않았다")
+        self.assertEqual(nearby, [])
+
+    def test_승격과_줄변경이_겹쳐도_중복되지_않는다(self):
+        targets, nearby = mg.split_scope(self.SITES, {10}, {"touched"},
+                                         entered={"touched"})
+        self.assertEqual(sorted(s["line"] for s in targets), [10, 20])
+        self.assertEqual(nearby, [], "대상이 참고에 또 세어졌다")
+
 
 class VerdictTest(unittest.TestCase):
     """AC9 — 측정(`--all`)은 exit code 를 좌우하지 않는다."""
@@ -229,6 +246,85 @@ class ChangedLinesTest(unittest.TestCase):
     def test_변경이_없으면_빈_집합이다(self):
         base = self._commit("a\nb\n", "base")
         self.assertEqual(mg.changed_lines(self.repo, base), set())
+
+
+class BaseGateClosureTest(unittest.TestCase):
+    """게이트 폐포를 `base` 시점으로도 계산한다 — 승격을 보려면 둘이 필요하다."""
+
+    LINT = textwrap.dedent('''\
+        BLOCK, CONCERN, PASS = "BLOCK", "CONCERN", "PASS"
+
+
+        def _issue(checker, label, item, msg):
+            return (checker, label, item, msg)
+
+
+        def helper(checker):
+            return [_issue(checker, BLOCK, "x", "헬퍼의 판정")]
+
+
+        def check_a(checker):
+            return helper(checker)
+
+
+        def check_b(checker):
+            return [_issue(checker, CONCERN, "y", "b 의 판정")]
+
+
+        _CHECKERS = {"A": ("a", check_a), "B": ("b", check_b)}
+        _GATE_CHECKERS = %s
+        ''')
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        (self.repo / ".claude" / "bin").mkdir(parents=True)
+        for cmd in (["init", "-q"], ["config", "user.email", "t@t"],
+                    ["config", "user.name", "t"]):
+            subprocess.run(["git", *cmd], cwd=self.repo, check=True,
+                           capture_output=True)
+        self.f = self.repo / mg._LINT_REL
+        self.base = self._commit('{"A"}')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _commit(self, gate: str) -> str:
+        self.f.write_text(self.LINT % gate, encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True,
+                       capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", gate], cwd=self.repo,
+                       check=True, capture_output=True)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo,
+                              capture_output=True, text=True).stdout.strip()
+
+    def _closure_at_base(self):
+        with tempfile.TemporaryDirectory() as d:
+            return mg.base_gate_closure(self.repo, self.base, Path(d))
+
+    def test_base_시점의_폐포를_읽는다(self):
+        """`_issue` 도 모듈 함수이므로 폐포에 든다 — 호출 폐포는 '게이트에서
+        닿는 함수 전부' 이지 '검사기만' 이 아니다."""
+        self.assertEqual(self._closure_at_base(),
+                         {"check_a", "helper", "_issue"})
+        self.assertNotIn("check_b", self._closure_at_base(),
+                         "게이트가 아닌 검사기가 폐포에 들었다")
+
+    def test_검사기_승격이_차집합으로_드러난다(self):
+        """`_GATE_CHECKERS` 에 B 를 더하면 `check_b` 가 새로 게이트가 된다 —
+        라벨 줄은 하나도 바뀌지 않았는데도."""
+        self._commit('{"A", "B"}')
+        now = mg._forward_closure(
+            mg._functions(ast.parse(self.f.read_text(encoding="utf-8"))),
+            {"check_a", "check_b"})
+        self.assertEqual(now - self._closure_at_base(), {"check_b"})
+
+    def test_읽지_못하면_None_이고_조용히_통과하지_않는다(self):
+        """없는 ref 를 주면 승격 비교를 포기한다. 포기했다는 사실 자체가
+        신호여야 하므로 빈 집합이 아니라 None 을 돌려준다."""
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(
+                mg.base_gate_closure(self.repo, "nonexistent-ref", Path(d)))
 
 
 class OwningFunctionTest(unittest.TestCase):

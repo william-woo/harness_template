@@ -58,10 +58,16 @@ F021 에서 **세 라운드 연속**, 같은 결함이 그 지적을 고친 바�
     python3 tests/mutation_guard.py --base <ref>    # 리뷰 base 와 같은 ref 를 쓴다
     python3 tests/mutation_guard.py --all           # 전수 **측정** (느리다, 게이트 아님)
 
-게이트는 `--base` 뿐이고, **바뀐 줄 위의** 판정만 본다. 거기서 생존이 1건이라도
-있으면 exit 1 이고, 그것이 "이번 변경이 만든 동작 중 아무 테스트도 요구하지 않는
-것" 이다. 함수 단위로 넓히면 그 함수에 원래 있던 생존이 딸려 들어와, 주석 한 줄만
-고쳐도 빨개진다 — 레거시 부채를 게이트에 넣지 않는다(AC9)는 것과 정면으로 어긋난다.
+게이트는 `--base` 뿐이고, 대상은 둘이다 — ① **바뀐 줄 위의** 판정 ② 이번 변경으로
+게이트 폐포에 **새로 들어온** 함수의 판정(`_GATE_CHECKERS` 승격·새 호출). 거기서
+생존이 1건이라도 있으면 exit 1 이고, 그것이 "이번 변경이 만든 동작 중 아무 테스트도
+요구하지 않는 것" 이다. 함수 단위로 넓히면 그 함수에 원래 있던 생존이 딸려 들어와,
+주석 한 줄만 고쳐도 빨개진다 — 레거시 부채를 게이트에 넣지 않는다(AC9)는 것과
+정면으로 어긋난다.
+
+②를 따로 두는 이유: ①만 보면 `_GATE_CHECKERS` 에 검사기 한 줄을 더해 판정 지점이
+69 → 75 로 늘어도 라벨 줄은 그대로라 `대상 0 — 이 변경은 게이트 검사기의 판정에
+닿지 않는다` 가 찍힌다. 거짓이다 (QA 2026-11-20).
 
 `--all` 은 그 레거시 부채의 **현재 수치**를 재는 용도이고 항상 exit 0 이다.
 수치를 이 문서에 적지 않는 이유는 적는 순간 낡기 때문이다 — 실제로 커밋 메시지에
@@ -79,6 +85,15 @@ F021 에서 **세 라운드 연속**, 같은 결함이 그 지적을 고친 바�
   보지만(삼항 포함), 이름이 사라지면 못 본다
 - **이 파일 자신** — 변이 대상은 `lint.py` 이므로 이 도구의 코드는 변이로
   관측되지 않는다. 그래서 `tests/test_mutation_guard.py` 를 따로 둔다
+- **라벨 줄을 건드리지 않고 판정의 조건만 바꾼 변경** — 예컨대 BLOCK 을 감싼
+  `if a.exists():` 에 `or b` 를 덧붙이면 판정 결과는 달라지지만 라벨 줄은
+  그대로라 게이트 대상이 아니다. 숨지는 않는다 (`참고 N건` 으로 나온다).
+  여기를 넓히면 그 함수의 레거시 생존이 전부 딸려 들어와 AC9 와 충돌하므로,
+  경계로 **남겨 두고** 참고 줄을 읽는 것을 리뷰의 몫으로 한다 (QA 반례 2)
+- `--all` 이 재는 **전수 생존**에는 테스트가 없는 레거시가 섞여 있다. 수치일 뿐
+  목록은 저장하지 않으므로(AC5), 줄이려면 그때그때 돌려 보고 테스트를 쓴다
+- `VerdictTest` 는 `verdict()` 함수만 보고, `main()` 이 `args.all` 을 거기에
+  넘기는 **배선**은 보지 않는다. 그 배선은 실행으로만 확인된다
 
 경계를 적어 두는 것이 경계를 넓히는 것보다 낫다. 다만 **출력 문구가 거짓이 되는**
 종류의 구멍은 적고 넘어가지 않는다 — 삼항 라벨이 그런 경우여서 도출 규칙을 넓혔다
@@ -270,16 +285,52 @@ def verdict(n_survivors: int, measure_only: bool) -> int:
     return 1 if n_survivors else 0
 
 
-def split_scope(all_sites: list, lines: set, affected: set) -> tuple:
+def base_gate_closure(repo: Path, base: str, scratch: Path):
+    """`base` 시점의 게이트 호출 폐포. 읽지 못하면 None.
+
+    왜 필요한가: 게이트 범위를 **줄 단위**로 줄이면 "판정을 새로 게이트에 넣는"
+    변경이 통째로 빠진다. `_GATE_CHECKERS` 에 검사기 한 줄을 더하면 판정 지점이
+    69 → 75 로 늘지만 라벨 줄은 하나도 안 바뀌어서, 대상 0 에 `이 변경은 게이트
+    검사기의 판정에 닿지 않는다` 가 찍힌다 — **거짓이다** (QA 2026-11-20 반례 1).
+    게이트 검사기가 기존 헬퍼를 새로 호출하기 시작하는 경우도 같은 꼴이다.
+
+    그래서 "무엇이 게이트인가" 를 base 와 현재로 두 번 계산해 **새로 들어온 함수**
+    를 가린다. 그 함수의 판정은 줄이 그대로여도 이번 변경이 게이트로 만든 것이다.
+    """
+    out = subprocess.run(["git", "show", f"{base}:{_LINT_REL}"], cwd=str(repo),
+                         capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout:
+        return None
+    path = scratch / "lint_at_base.py"
+    path.write_text(out.stdout, encoding="utf-8")
+    # 임의 시점의 소스를 읽어 들이는 **경계**다 — 옛 판이 지금 인터프리터에서
+    # import 되지 않을 수 있다. 실패하면 비교를 포기하고(None) 줄 기준만 쓴다.
+    try:
+        mod = _load(path)
+        entries = {mod._CHECKERS[c][1].__name__
+                   for c in mod._GATE_CHECKERS if c in mod._CHECKERS}
+        return _forward_closure(_functions(ast.parse(out.stdout)), entries)
+    except Exception:
+        return None
+
+
+def split_scope(all_sites: list, lines: set, affected: set,
+                entered: set = frozenset()) -> tuple:
     """판정 지점을 (게이트 대상, 참고) 로 가른다.
 
     `main()` 안의 한 줄로 두지 않고 꺼낸 이유는 **이 가름이 AC9 자체**이기 때문이다.
     함수 단위로 게이트하면 레거시 생존이 딸려 들어와 주석 한 줄에도 exit 1 이 난다.
     변이 가드는 자기 코드를 변이하지 않으므로, 이 경계는 테스트로만 관측된다.
+
+    대상은 둘이다 — ① 바뀐 줄 위의 판정 ② `entered`(이번 변경으로 게이트 폐포에
+    **새로 들어온** 함수)의 판정. ②가 없으면 게이트 승격이 대상 0 으로 빠진다.
     """
-    targets = [s for s in all_sites if s["line"] in lines]
+    targets = [s for s in all_sites
+               if s["line"] in lines or s["fn"] in entered]
+    picked = {(s["line"], s["label"], s["fn"]) for s in targets}
     nearby = [s for s in all_sites
-              if s["fn"] in affected and s["line"] not in lines]
+              if s["fn"] in affected
+              and (s["line"], s["label"], s["fn"]) not in picked]
     return targets, nearby
 
 
@@ -313,12 +364,22 @@ def main() -> int:
         # 원래 있던 생존이 전부 딸려 들어와 exit 1 이 된다 — 이번 변경이 만들지
         # 않은 빚으로 게이트가 빨개지는 것이고, AC9 가 금지하는 바로 그것이다
         # (실측: 주석 한 줄만 넣어도 `대상 26 · 생존 26`, QA 2026-11-20).
-        # 새로 생기거나 고쳐진 판정은 정의상 바뀐 줄 위에 있으므로 손실이 없다.
-        targets, nearby = split_scope(all_sites, lines, affected)
+        # 줄만 보면 **게이트 승격**이 빠지므로 base 폐포와의 차집합을 함께 넣는다.
+        import tempfile as _tf
+        with _tf.TemporaryDirectory() as _d:
+            base_allowed = base_gate_closure(repo, args.base, Path(_d))
+        entered = (allowed - base_allowed) if base_allowed is not None else set()
+        targets, nearby = split_scope(all_sites, lines, affected, entered)
         scope_note = (f"변경 귀속 base={args.base} · 바뀐 줄 {len(lines)} "
                       f"→ 건드린 함수 {len(touched)} → 영향 {len(affected)}")
         if touched:
             print(f"  건드린 함수: {', '.join(sorted(touched))}")
+        if entered:
+            print(f"  게이트에 새로 들어온 함수 {len(entered)}: "
+                  f"{', '.join(sorted(entered))}")
+        if base_allowed is None:
+            print(f"  ⚠️ base({args.base}) 의 게이트 폐포를 읽지 못했다 — "
+                  f"게이트 승격은 이번 판정에서 보이지 않는다")
 
     print(f"게이트 진입점 {len(entries)} → 호출 폐포 {len(allowed)} 함수 "
           f"→ 판정 지점 {len(all_sites)}")
