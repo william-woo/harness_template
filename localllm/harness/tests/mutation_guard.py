@@ -94,6 +94,10 @@ F021 에서 **세 라운드 연속**, 같은 결함이 그 지적을 고친 바�
   목록은 저장하지 않으므로(AC5), 줄이려면 그때그때 돌려 보고 테스트를 쓴다
 - `VerdictTest` 는 `verdict()` 함수만 보고, `main()` 이 `args.all` 을 거기에
   넘기는 **배선**은 보지 않는다. 그 배선은 실행으로만 확인된다
+- **게이트 함수의 개명**은 "새로 들어온 함수" 로 읽혀, 그 함수의 레거시 판정이
+  통째로 게이트에 든다 (실측: `check_mirror_regression` 개명 → `대상 26 ·
+  생존 26`). 막는 쪽으로 틀리므로 그대로 둔다 — 개명 커밋에서 한 번 빨개지는
+  비용이, 승격을 놓치는 쪽보다 싸다
 
 경계를 적어 두는 것이 경계를 넓히는 것보다 낫다. 다만 **출력 문구가 거짓이 되는**
 종류의 구멍은 적고 넘어가지 않는다 — 삼항 라벨이 그런 경우여서 도출 규칙을 넓혔다
@@ -248,15 +252,23 @@ def _run_one(task) -> dict:
             "sec": round(time.time() - t0, 1)}
 
 
-def changed_lines(repo: Path, base: str) -> set:
+def changed_lines(repo: Path, base: str):
     """`base` 와 **현재 작업 트리** 사이에서 바뀐 `lint.py` 의 줄 번호.
 
     `base..HEAD` 가 아니라 작업 트리와 비교한다 — 판정 지점은 작업 트리의 소스에서
     뽑기 때문이다. HEAD 와 비교하면 커밋하지 않은 수정이 있을 때 줄 번호의 기준이
     둘로 갈려 엉뚱한 지점이 범위에 든다. 트리가 깨끗하면 둘은 같다.
+
+    **`base` 를 해석하지 못하면 `None`** 이다. 빈 집합을 돌려주면 "바뀐 줄 0" 으로
+    읽혀 게이트가 `대상 0` · exit 0 으로 **조용히 통과**한다 — ref 오타 · shallow
+    clone · 첫 커밋(기본값 `HEAD~1` 부재)에서 게이트가 늘 초록이 된다는 뜻이다
+    (QA 2026-11-20 3차). 범위가 0 인 것과 범위를 못 구한 것은 다르다.
     """
-    diff = subprocess.run(["git", "diff", "-U0", base, "--", _LINT_REL],
-                          cwd=str(repo), capture_output=True, text=True).stdout
+    proc = subprocess.run(["git", "diff", "-U0", base, "--", _LINT_REL],
+                          cwd=str(repo), capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    diff = proc.stdout
     changed: set = set()
     for line in diff.splitlines():
         if not line.startswith("@@"):
@@ -358,6 +370,11 @@ def main() -> int:
         scope_note = "전수 (측정 — 게이트 아님)"
     else:
         lines = changed_lines(repo, args.base)
+        if lines is None:
+            # 기준선이 빨갈 때와 같은 처리 — 모르면 통과시키지 않고 보고를 거부한다.
+            print(f"!! base({args.base}) 를 해석하지 못했다 — 변경 범위를 구하지 "
+                  f"못했으므로 결과를 보고하지 않는다")
+            return 2
         touched = owning_functions(funcs, lines)
         affected = _reverse_closure(funcs, touched)
         # 게이트는 **바뀐 줄 위의 판정**만 본다. 함수 단위로 잡으면 그 함수에
@@ -390,7 +407,10 @@ def main() -> int:
               f"(기존 빚 — 게이트 밖)")
     if not targets:
         # **PASS 라고 말하지 않는다.** 범위가 0 인 것과 전부 관측되는 것은 다르다.
-        print("대상 0 — 이 변경은 게이트 검사기의 판정에 닿지 않는다")
+        # 참고가 있으면 "닿지 않는다" 는 거짓이다 — 닿되 게이트 밖인 것이다.
+        print("대상 0 — 바뀐 줄 위에 판정이 없다 (참고 "
+              f"{len(nearby)}건은 게이트 밖이다)" if nearby else
+              "대상 0 — 이 변경은 게이트 검사기의 판정에 닿지 않는다")
         return 0
 
     import tempfile

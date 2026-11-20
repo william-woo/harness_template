@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -246,6 +248,45 @@ class ChangedLinesTest(unittest.TestCase):
     def test_변경이_없으면_빈_집합이다(self):
         base = self._commit("a\nb\n", "base")
         self.assertEqual(mg.changed_lines(self.repo, base), set())
+
+    def test_base_를_해석하지_못하면_None_이다(self):
+        """**빈 집합과 구별해야 한다.** 빈 집합을 돌려주면 '바뀐 줄 0' 으로 읽혀
+        게이트가 `대상 0` · exit 0 으로 조용히 통과한다 — ref 오타 · shallow
+        clone · 첫 커밋(기본값 `HEAD~1` 부재)에서 늘 초록이 된다는 뜻이다
+        (QA 2026-11-20 3차: `--base HEAD~400` 으로 무테스트 BLOCK 이 통과했다).
+        """
+        self._commit("a\nb\n", "base")
+        for ref in ("nosuchref", "HEAD~400"):
+            with self.subTest(ref=ref):
+                self.assertIsNone(mg.changed_lines(self.repo, ref),
+                                  "범위를 못 구했는데 빈 집합을 돌려줬다")
+
+
+class FailOpenTest(unittest.TestCase):
+    """base 를 못 읽으면 **보고를 거부**한다 — 실제 스크립트를 태운다.
+
+    `changed_lines` 가 None 을 돌려주는 것만으로는 부족하다. `main()` 이 그것을
+    받아 거부하는 **배선**이 이 수정의 알맹이이고, 배선은 단위 테스트가 보지 못한다.
+    """
+
+    def _run(self, *args) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(_ROOT / "tests" / "mutation_guard.py"), *args],
+            cwd=_ROOT, capture_output=True, text=True, timeout=300,
+            env={**os.environ, "PYTHONPYCACHEPREFIX": "/tmp/claude-1000/pycache-fo"})
+
+    def test_없는_ref_는_exit_2_로_거부된다(self):
+        r = self._run("--base", "nosuchref-for-test")
+        self.assertEqual(r.returncode, 2, f"조용히 통과했다:\n{r.stdout}")
+        self.assertIn("해석하지 못했다", r.stdout)
+        self.assertNotIn("대상 0 —", r.stdout,
+                         "범위를 못 구했는데 '대상 0' 으로 보고했다")
+
+    def test_정상_ref_는_거부되지_않는다(self):
+        """음성 대조 — 항상 거부하면 게이트가 아니라 벽이다."""
+        r = self._run("--base", "HEAD")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("해석하지 못했다", r.stdout)
 
 
 class BaseGateClosureTest(unittest.TestCase):
