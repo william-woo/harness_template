@@ -67,15 +67,24 @@ npm test -- --coverage
 
 ### 코드 품질 검토
 
+> **판정 목록의 SSOT 는 `.claude/rubrics/code-review.md` 다 — 리뷰 전에 읽는다.**
+> 아래는 코드 품질 쪽 항목이고, rubric 에는 **리뷰 방식**의 MUST 가 더 있다:
+> **M1 관측된 테스트**(변이가 그 변경의 이름으로 테스트를 실패시키는 것을 보였는가 —
+> 존재·통과만으로는 met 이 아니다) · **M2 집행 지점 전수**(규칙을 고쳤으면 집행 지점을
+> 세어 리뷰에 적었는가) · **M3 범위 fail-closed**(근거로 쓴 출력의 `대상 0`·`검사 생략`·
+> skip 은 충족이 아니다). 지적을 적는 규율도 거기 있다 — **R1** 열거형 결함이면 종료
+> 조건을 그 라운드에 함께 적고, **R2** 차단은 재현 반례가 있는 것뿐이며 지적마다 소관
+> AC 를 밝힌다. 항목마다 **증거의 형태**가 rubric 문면에 달려 있다.
+
 **MUST 검토 항목 (반드시 수정)**
-- [ ] 단위 테스트 존재 및 통과 여부
+- [ ] 단위 테스트 존재 및 통과 여부 — **존재·통과는 시작일 뿐이다. 관측은 rubric M1**
 - [ ] 에러 처리 완결성 (모든 예외 케이스 처리)
 - [ ] 하드코딩된 시크릿/설정값 없음
 - [ ] SQL Injection, XSS 등 보안 취약점 없음
 - [ ] 무한 루프 / 메모리 누수 위험 없음
 
 **SHOULD 검토 항목 (강력 권장)**
-- [ ] 함수/클래스 docstring 존재
+- [ ] 함수/클래스 docstring 존재 — **rubric 에서는 MUST 다. 갈리면 rubric 이 이긴다**
 - [ ] 함수가 단일 책임 원칙(SRP) 준수
 - [ ] 중복 코드 없음 (DRY 원칙)
 - [ ] 변수/함수명이 의도를 명확히 표현
@@ -96,20 +105,29 @@ npm test -- --coverage
 ✅ APPROVED | 🔄 NEEDS REVISION | ❌ REJECTED
 
 ### MUST 수정사항
-1. `파일명:줄번호` — [문제 설명]
+1. `파일명:줄번호` — [문제 설명]  (소관 AC: ACn)
+   - 재현: [명령과 그 출력 — 미충족이 충족으로 보고되는 것을 보인다]
    - 현재: `코드`
    - 제안: `코드`
    - 이유: [왜 수정해야 하는가]
+   - 종료 조건: [열거형 결함이면 — 무엇이 되면 이 지적이 닫히는가]
 
 ### SHOULD 개선사항
-1. ...
+1. ... (소관 AC: ACn)
 
 ### CONSIDER 제안
 1. ...
 
+### 관찰 (차단 아님 — 재현 반례를 보이지 못한 지적)
+- [문서로 끝나는 경계 · 개선 제안 등. 필요하면 Planner 에 Feature 로 올린다]
+- [귀속할 AC 가 없는 것도 여기에 — 그것이 AC 의 공백이다]
+
 ### 잘된 점
 - [긍정적 피드백]
 ```
+
+> **관찰을 MUST 목록에 섞지 않는다** (rubric R2). 섞이면 차단으로 읽혀 라운드가 늘어난다 —
+> F039 2차가 그렇게 늘었다. 재현 반례가 있으면 MUST, 없으면 CONSIDER 또는 관찰이다.
 
 ## 리뷰 후 액션
 
@@ -131,9 +149,10 @@ python3 .claude/bin/verify_loop.py record <F> --grader reviewer --verdict revisi
 python3 .claude/bin/verify_loop.py record <F> --grader reviewer --verdict fail --notes "<설계 사유>"
 ```
 
-> **에스컬레이션 (자동)**: NEEDS REVISION 3회 누적 시 verify-loop 가 `escalated` 가 되고
-> 그 상태에서 **reviewer 의 `pass` 는 거부된다**(exit 1). 별도 카운팅 불필요 — 산문 규칙이
-> 상태로 코드화됨. 푸는 수단은 하나뿐이다:
+> **에스컬레이션 (자동)**: NEEDS REVISION 3회 누적 시 **reviewer 의 `pass` 는 거부된다**(exit 1).
+> 거부 조건은 상태 라벨이 아니라 **누적 횟수**다 — 그 사이에 `fail` 을 내 라벨이 `failed` 가
+> 돼도 거부는 유지된다 (ADR-024 결정 8). 별도 카운팅 불필요 — 산문 규칙이 코드화됨.
+> 푸는 수단은 하나뿐이다:
 >
 > ```bash
 > python3 .claude/bin/verify_loop.py record <F> --grader architect --verdict pass --notes "<결정 내용>"
