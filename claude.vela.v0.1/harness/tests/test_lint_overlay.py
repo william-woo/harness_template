@@ -730,6 +730,29 @@ class FreezeArchivedLayoutTest(unittest.TestCase):
         (self.base / "linked.md").symlink_to("developer.md")
         self.assertIn("심볼릭 링크", "\n".join(self._blocks()))
 
+    def test_루트를_하나도_도출하지_못하면_BLOCK_이다(self):
+        """스캔이 **통째로 비는** 경우 — 조용히 0 BLOCK 이 되면 안 된다.
+
+        루트는 경로에서 `harness` 세그먼트를 찾아 도출한다. 매니페스트가 비지 않았는데
+        그 세그먼트를 가진 경로가 하나도 없으면 `roots` 가 공집합이 되고, 그러면
+        "매니페스트에 없는 파일" 가드가 **아무것도 보지 않는다**. 해시 검사는 그대로
+        통과하므로 겉보기 PASS 가 된다 — 이 사건의 원형(해시는 맞고 스캔은 죽음)이
+        도출로 바꾼 뒤에도 같은 모양으로 재현될 수 있는 자리다.
+
+        이 테스트가 없던 동안 `mutation_guard --base <리뷰 base>` 가 생존 1 · exit 1 이었다
+        (F021 4차 에스컬레이션 진단). fail-open 을 닫으려고 넣은 fail-closed 판정 자신이
+        무관측이었다.
+        """
+        target = self.root / "frozen.md"
+        target.write_text("# frozen\n", encoding="utf-8")
+        (self.root / ".claude" / "freeze-manifest.json").write_text(json.dumps({
+            "files": {"frozen.md": {
+                "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+                "reason": "phase0"}}}, ensure_ascii=False), encoding="utf-8")
+        out = "\n".join(self._blocks())
+        self.assertIn("동결 트리 루트를 도출하지 못했다", out,
+                      f"스캔 루트가 공집합인데 조용하다 — 가드가 0 이 된다:\n{out}")
+
     def test_매니페스트가_가리키는_트리가_없으면_건너뛰지_않고_BLOCK_이다(self):
         """못 읽은 것을 '깨끗하다' 로 읽지 않는다 (rubric M3).
 
