@@ -121,7 +121,7 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 | ~~orch/wiki/design/auto 계열~~ | deprecated — 오버레이 순차 제외였다. 살아 있는 축의 SSOT 는 여전히 `lint.py` 의 **`_*_OVERLAY_FILES` / `_VARIANTS_WITH_*`** 이고, 공유 파일 **안의** 오버레이는 `_CONTENT_OVERLAY_AXES` (ADR-015 결정 5) |
 | ~~`claude.gstack/` (표준)~~ | deprecated — gstack.auto 기준 + autonomous 오버레이 4 파일 제외였다 |
 | ~~`claude.productnw/`~~ | deprecated — nw(consortium) 오버레이는 main 에 없었다 |
-| ~~`claude/` (baseline) · `openai/.codex/`~~ | deprecated — 동결이었다. 매니페스트 경로가 안 맞으므로 되살릴 때 먼저 맞춘다 |
+| ~~`claude/` (baseline) · `openai/.codex/`~~ | deprecated — **동결은 보관소에서도 그대로 강제된다** (매니페스트가 보관소 경로를 가리키고 해시가 전부 맞는다). 되살릴 때 매니페스트 경로를 같은 커밋에서 되돌린다 — 해시는 안 바뀐다 |
 
 **중요**: F010 회귀 교훈 — 미러링 시 변형별 settings.json 을 덮어쓰지 말 것. 미러 작업 전 이 표 + LINT-MR 확인.
 
@@ -953,9 +953,8 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
   `opencode-setup.sh` 가 등재·보정을 자동 처리. `limit` 은 두 필드를 **모두** 요구 — 하나만 넣으면
   OpenCode 가 `Configuration is invalid` 로 전 실행을 거부한다
 - 오버레이 프로필은 부모와 동일하므로 **`_VARIANTS_WITH_*` 중 `localllm` 을 포함하는 것 전부**에
-  함께 등재한다. **수를 적지 않는다** — 집합을 이름으로 가리킨다 (전 판의 '등재 지점 6곳' 은
-  낡아 있었고, 그 자리에 적은 `grep -c '"localllm"'` 도 7을 내 **또 틀렸다**. 문자열을 세면
-  선언이 아닌 출현까지 센다 — 세는 명령은 세는 대상이 맞아야 처방이다)
+  함께 등재한다. **수를 적지 않고 집합을 이름으로 가리킨다** — 세는 명령조차 세는 대상이
+  어긋나면 또 틀린다 (경위는 7차 리뷰 커밋 메시지)
 
 **vela 버전 계보** (F032 신설 — ADR-023):
 - **배포 단위 변형은 `claude.vela.v<major>.<minor>`** 로 명명한다. 첫 릴리스는 `claude.vela.v0.1`

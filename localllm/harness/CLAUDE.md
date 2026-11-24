@@ -112,7 +112,7 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 | ~~orch/wiki/design/auto 계열~~ | deprecated — 오버레이 순차 제외였다. 살아 있는 축의 SSOT 는 여전히 `lint.py` 의 **`_*_OVERLAY_FILES` / `_VARIANTS_WITH_*`** 이고, 공유 파일 **안의** 오버레이는 `_CONTENT_OVERLAY_AXES` (ADR-015 결정 5) |
 | ~~`claude.gstack/` (표준)~~ | deprecated — gstack.auto 기준 + autonomous 오버레이 4 파일 제외였다 |
 | ~~`claude.productnw/`~~ | deprecated — nw(consortium) 오버레이는 main 에 없었다 |
-| ~~`claude/` (baseline) · `openai/.codex/`~~ | deprecated — 동결이었다. 매니페스트 경로가 안 맞으므로 되살릴 때 먼저 맞춘다 |
+| ~~`claude/` (baseline) · `openai/.codex/`~~ | deprecated — **동결은 보관소에서도 그대로 강제된다** (매니페스트가 보관소 경로를 가리키고 해시가 전부 맞는다). 되살릴 때 매니페스트 경로를 같은 커밋에서 되돌린다 — 해시는 안 바뀐다 |
 
 **중요**: F010 회귀 교훈 — 미러링 시 변형별 settings.json 을 덮어쓰지 말 것. 미러 작업 전 이 표 + LINT-MR 확인.
 

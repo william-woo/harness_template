@@ -3643,15 +3643,16 @@ def cmd_mirror_files(args) -> int:
     return 0
 
 
-def main() -> int:
-    """
-    lint.py 메인 진입점.
+def _build_parser() -> argparse.ArgumentParser:
+    """CLI 파서를 **짓기만** 한다 — 파싱도 실행도 하지 않는다.
 
-    서브커맨드를 파싱하고 적절한 핸들러를 호출한다.
-    최상위 try/except로 예기치 못한 예외도 stderr 로그 + exit 0 보장.
-
-    Returns:
-        int: exit code
+    `main()` 에서 꺼낸 이유는 **문서가 인용한 명령이 실제로 파싱되는지**를 부작용 없이
+    검사하기 위해서다. 전엔 파서가 `main()` 안에 있어서, 문서의 명령을 확인하려면 그
+    명령을 **실행**해야 했고 `regenerate-index` 같은 것은 트리를 건드린다. 그래서 확인을
+    `CLAUDE.md` 한 문서의 한 명령에만 했고, `ADR-015` 가 인용한 `mirror-files --scope ssot`
+    는 `--scope` 를 없앤 뒤에도 **아무 테스트도 보지 않았다** (8차 MUST-1 — 같은 결함이
+    "그 지적을 고친 커밋에서" 깨진 다섯 번째다). `test_문서가_인용한_lint_명령은_전부_파싱된다`
+    가 이 함수를 쓴다.
     """
     parser = argparse.ArgumentParser(
         description="F009 — Lint helper for harness governance",
@@ -3694,6 +3695,20 @@ def main() -> int:
     # 인자를 받지 않는다 — `--scope co` 가 제외를 통째로 꺼서 머신 로컬 파일
     # (atlassian-targets.json 등)을 미러 목록으로 냈다 (7차 MUST-1, cmd_mirror_files 참조).
 
+    return parser
+
+
+def main() -> int:
+    """
+    lint.py 메인 진입점.
+
+    서브커맨드를 파싱하고 적절한 핸들러를 호출한다.
+    최상위 try/except로 예기치 못한 예외도 stderr 로그 + exit 0 보장.
+
+    Returns:
+        int: exit code
+    """
+    parser = _build_parser()
     args = parser.parse_args()
 
     if args.command == "check":

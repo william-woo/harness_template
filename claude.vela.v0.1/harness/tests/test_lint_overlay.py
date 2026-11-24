@@ -16,10 +16,13 @@ fixture 규율 (F020 이 비싸게 배운 것, `docs/reviews/F020-disposition.md
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
+import re as _re
 import shutil
 import subprocess
 import sys
@@ -1569,20 +1572,80 @@ class MirrorCommandTest(unittest.TestCase):
                          set(self.lint._ssot_rel_files(self.lint._CLAUDE_DIR, True)),
                          "명령의 출력이 검사기의 비교 집합과 다르다 — 경계가 둘이 됐다")
 
+    #: 문서가 인용한 `lint.py` 호출을 뽑는 패턴. 서브커맨드 + 뒤따르는 플래그까지.
+    _CLI = _re.compile(r"lint\.py\s+([a-z][a-z-]*(?:\s+--?[A-Za-z][\w-]*(?:[= ][^\s`|)]+)?)*)")
+
+    def _documented_cli_calls(self) -> list:
+        """미러 정책을 서술하는 문서들에서 `lint.py` 호출을 **전부** 뽑는다.
+
+        문서 목록은 손으로 적지 않고 **활성 변형에서 도출**한다 — 변형이 늘거나 줄면
+        따라온다. `CLAUDE.md` 는 사본마다 내용이 다르고(변형별 오버레이) 어느 검사기도
+        지키지 않으므로, 사본마다 따로 읽어야 한다.
+        """
+        docs = [_ROOT / "CLAUDE.md", _ROOT / "docs/adr/ADR-015-main-loope-ssot.md"]
+        for variant in sorted((_ROOT / "src/harness_template").glob("*/harness")):
+            if "deprecated" in str(variant):
+                continue
+            docs += [variant / "CLAUDE.md",
+                     variant / "docs/adr/ADR-015-main-loope-ssot.md"]
+        out = []
+        for doc in docs:
+            if not doc.is_file():
+                continue
+            rel = str(doc.relative_to(_ROOT))
+            for line_no, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
+                for mt in self._CLI.finditer(line):
+                    out.append((rel, line_no, mt.group(1).split()))
+        return out
+
+    def test_문서가_인용한_lint_명령은_전부_파싱된다(self):
+        """문서가 **실행되지 않는 명령**을 가르치지 않는다 (8차 MUST-1).
+
+        7차에서 `mirror-files` 의 `--scope` 를 없앴는데, 인용 지점이 **8곳**(CLAUDE.md 4 +
+        ADR-015 4)인데 4곳만 고쳤다. `test_문서의_미러_명령이…` 는 `CLAUDE.md` 하나만
+        읽으므로 ADR 쪽은 터지지 않았고, `lint --strict` 는 0 BLOCK 이었다 — 같은 결함이
+        "그 지적을 고친 커밋에서" 깨진 **다섯 번째**다. 기제는 매번 같았다: **문서에서
+        명령을 뽑는 테스트가 문서 하나만 읽는다.** 그래서 인스턴스가 아니라 기제를 닫는다.
+
+        실행이 아니라 **파싱만** 본다 (`_build_parser`) — `regenerate-index` 를 실행하면
+        트리를 건드리고, 그 부담이 전 판에서 확인 범위를 한 명령으로 좁힌 이유였다.
+        """
+        calls = self._documented_cli_calls()
+        # 공회전 방지: 추출이 0건이면 이 테스트는 아무것도 보지 않는다
+        self.assertGreaterEqual(len(calls), 8,
+                                f"문서에서 뽑은 lint 호출이 {len(calls)}건뿐이다 — "
+                                "추출 패턴이나 문서 목록이 깨졌을 수 있다 (공회전)")
+        parser = self.lint._build_parser()
+        bad = []
+        for rel, line_no, toks in calls:
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    parser.parse_args(toks)
+            except SystemExit:
+                bad.append(f"{rel}:{line_no} — `lint.py {' '.join(toks)}`")
+        self.assertEqual(bad, [],
+                         "문서가 인용한 명령을 argparse 가 거부한다 (문서가 코드보다 "
+                         "앞서갔거나 인자가 사라졌다):\n  " + "\n  ".join(bad))
+
     def test_미러_명령은_경계를_고를_인자를_받지_않는다(self):
         """고를 수 없으면 **틀리게 고를 수도 없다** (7차 MUST-1 종료 조건).
 
         `--scope co` 는 `_ssot_rel_files` 의 `scoped: bool` 에 False 를 넘겨 제외를
         통째로 껐다. 인자가 하나라도 생기면 조합마다 위 단언이 필요해지므로, 조합이
         하나임을 여기서 고정한다.
+
+        **usage 줄 전체**를 본다 (8차 SHOULD-1). 전 판은 `options:` 아래의 대시 옵션만
+        세서, `add_argument('scope', nargs='?')` 처럼 **positional** 로 같은 버그를
+        되살린 변이가 200 테스트를 전부 통과했다 — 그 사본에서 `mirror-files co` 가
+        `atlassian-targets.json`·`settings.json` 을 냈다. 금지하려는 것은 "대시 옵션"
+        이 아니라 **경계를 고를 수 있다는 사실** 자체다.
         """
         r = subprocess.run([sys.executable, str(_ROOT / ".claude/bin/lint.py"),
                             "mirror-files", "--help"], cwd=str(_ROOT),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
-        body = r.stdout.split("options:", 1)[-1]
-        extra = [ln.strip() for ln in body.splitlines()
-                 if ln.strip().startswith("-") and "-h" not in ln]
-        self.assertEqual(extra, [],
-                         f"mirror-files 가 인자를 받는다: {extra} — "
-                         "경계를 고를 수 있으면 틀리게 고를 수 있다 (7차 MUST-1)")
+        usage = " ".join(r.stdout.split("usage:", 1)[-1].split("\n\n", 1)[0].split())
+        self.assertTrue(usage.endswith("mirror-files [-h]"),
+                        f"mirror-files 가 인자를 받는다 — usage: {usage!r}. "
+                        "대시 옵션이든 positional 이든, 경계를 고를 수 있으면 "
+                        "틀리게 고를 수 있다 (7차 MUST-1 · 8차 SHOULD-1)")
