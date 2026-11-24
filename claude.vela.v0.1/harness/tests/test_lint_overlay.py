@@ -1572,15 +1572,15 @@ class MirrorCommandTest(unittest.TestCase):
                          set(self.lint._ssot_rel_files(self.lint._CLAUDE_DIR, True)),
                          "명령의 출력이 검사기의 비교 집합과 다르다 — 경계가 둘이 됐다")
 
-    #: 문서가 인용한 `lint.py` 호출을 뽑는 패턴. 서브커맨드 + 뒤따르는 플래그까지.
-    _CLI = _re.compile(r"lint\.py\s+([a-z][a-z-]*(?:\s+--?[A-Za-z][\w-]*(?:[= ][^\s`|)]+)?)*)")
+    #: 구분자(백틱·코드 펜스) **안쪽**의 `lint.py` 호출. 닫는 구분자 / `#` 주석 / 파이프
+    #: 앞까지를 인자로 본다 — **positional 도 포함**한다 (9차 SHOULD-1).
+    _CLI = _re.compile(r"lint\.py\s+([^`#|)\n]*)")
 
-    def _documented_cli_calls(self) -> list:
-        """미러 정책을 서술하는 문서들에서 `lint.py` 호출을 **전부** 뽑는다.
+    def _documented_docs(self) -> list:
+        """미러 정책을 서술하는 문서 목록 — **활성 변형에서 도출**한다.
 
-        문서 목록은 손으로 적지 않고 **활성 변형에서 도출**한다 — 변형이 늘거나 줄면
-        따라온다. `CLAUDE.md` 는 사본마다 내용이 다르고(변형별 오버레이) 어느 검사기도
-        지키지 않으므로, 사본마다 따로 읽어야 한다.
+        손으로 적지 않으므로 변형이 늘거나 줄면 따라온다. `CLAUDE.md` 는 사본마다 내용이
+        다르고(변형별 오버레이) **어느 검사기도 지키지 않으므로** 사본마다 따로 읽어야 한다.
         """
         docs = [_ROOT / "CLAUDE.md", _ROOT / "docs/adr/ADR-015-main-loope-ssot.md"]
         for variant in sorted((_ROOT / "src/harness_template").glob("*/harness")):
@@ -1588,14 +1588,29 @@ class MirrorCommandTest(unittest.TestCase):
                 continue
             docs += [variant / "CLAUDE.md",
                      variant / "docs/adr/ADR-015-main-loope-ssot.md"]
+        return [d for d in docs if d.is_file()]
+
+    def _documented_cli_calls(self) -> list:
+        """문서들에서 `lint.py` 호출을 뽑는다 — **줄 전체**를 보고 구분자에서 끊는다.
+
+        한때 "백틱 스팬과 ```bash 펜스 안쪽만" 으로 좁혔다가 **테스트를 약화시켰다**:
+        `ADR-015` 의 명령은 `> python3 … lint.py mirror-files   # …` 처럼 **블록인용**
+        안에 있어서 백틱에도 펜스에도 들어 있지 않다. 좁힌 판에서는 9차 SHOULD-1 의
+        반례(`mirror-files co`)와 없는 서브커맨드(`mirror-excludes`)가 **둘 다 생존**했다.
+        경계를 좁히는 것이 곧 안전은 아니다 — 여기서는 범위 축소가 무신호였다.
+
+        그래서 줄 전체를 보되 닫는 백틱 / `#` 주석 / 파이프 / 괄호에서 끊는다. 산문에
+        백틱 없이 쓴 명령은 조사가 인자로 들어가 **거짓 실패**가 날 수 있는데, 그쪽이
+        막는 방향이고 실패 메시지가 백틱을 쓰라고 알려 준다.
+        """
         out = []
-        for doc in docs:
-            if not doc.is_file():
-                continue
+        for doc in self._documented_docs():
             rel = str(doc.relative_to(_ROOT))
             for line_no, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
                 for mt in self._CLI.finditer(line):
-                    out.append((rel, line_no, mt.group(1).split()))
+                    toks = mt.group(1).split()
+                    if toks:
+                        out.append((rel, line_no, toks))
         return out
 
     def test_문서가_인용한_lint_명령은_전부_파싱된다(self):
@@ -1610,11 +1625,14 @@ class MirrorCommandTest(unittest.TestCase):
         실행이 아니라 **파싱만** 본다 (`_build_parser`) — `regenerate-index` 를 실행하면
         트리를 건드리고, 그 부담이 전 판에서 확인 범위를 한 명령으로 좁힌 이유였다.
         """
+        docs = self._documented_docs()
         calls = self._documented_cli_calls()
-        # 공회전 방지: 추출이 0건이면 이 테스트는 아무것도 보지 않는다
-        self.assertGreaterEqual(len(calls), 8,
-                                f"문서에서 뽑은 lint 호출이 {len(calls)}건뿐이다 — "
-                                "추출 패턴이나 문서 목록이 깨졌을 수 있다 (공회전)")
+        # 공회전 방지: 하한을 **문서 수에서 도출**한다 (9차 CONSIDER-1 — 손으로 적은 '8'
+        # 은 변형이 줄면 낡는다). 문서마다 최소 1건은 인용하고 있어야 한다.
+        self.assertGreaterEqual(
+            len(calls), len(docs),
+            f"문서 {len(docs)}개에서 뽑은 lint 호출이 {len(calls)}건뿐이다 — "
+            "추출 패턴이나 문서 목록이 깨졌을 수 있다 (공회전)")
         parser = self.lint._build_parser()
         bad = []
         for rel, line_no, toks in calls:
@@ -1625,7 +1643,9 @@ class MirrorCommandTest(unittest.TestCase):
                 bad.append(f"{rel}:{line_no} — `lint.py {' '.join(toks)}`")
         self.assertEqual(bad, [],
                          "문서가 인용한 명령을 argparse 가 거부한다 (문서가 코드보다 "
-                         "앞서갔거나 인자가 사라졌다):\n  " + "\n  ".join(bad))
+                         "앞서갔거나 인자가 사라졌다). 산문에 백틱 없이 쓴 명령이라면 "
+                         "조사가 인자로 들어간 것일 수 있으니 백틱으로 감싸라:\n  "
+                         + "\n  ".join(bad))
 
     def test_미러_명령은_경계를_고를_인자를_받지_않는다(self):
         """고를 수 없으면 **틀리게 고를 수도 없다** (7차 MUST-1 종료 조건).
