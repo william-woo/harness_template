@@ -92,10 +92,13 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 >
 > `claude.loope` · `claude.vela.v0.1` · `localllm` 만 유지하고, 나머지 13종은
 > `src/harness_template/deprecated/` 로 **이동**했다 (`git mv` — 삭제가 아니다).
-> 동결 baseline(`claude/`·`openai/`)도 함께 옮겼으므로 **LINT-FREEZE 는 지킬 대상이 없어
-> INFO 로 내려간다**. 거버넌스 검사기(LINT-MR/CO/SSOT/FREEZE)는 `deprecated/` 를 보지 않는다.
+> 동결 baseline(`claude/`·`openai/`)도 함께 옮겼지만 **동결은 그대로 강제된다** —
+> 매니페스트 경로에 `deprecated/` 접두를 끼우니 해시가 전부 맞아서, 공짜로 유지되는
+> 가드를 버릴 이유가 없었다. 면제는 **drift 검사(LINT-MR/CO/SSOT)뿐**이다.
+> "뒤처졌는가"(면제)와 "바뀌었는가"(강제)는 반대 방향의 사실이라 함께 끄면 안 된다
+> — `python3 .claude/bin/lint.py check --only=LINT-FREEZE` 로 확인한다.
 >
-> 아래 표와 816 행 매트릭스의 비활성 행은 **계보 설명**으로 남긴다 — ADR·측정 문서가
+> 아래 표와 **"메인 ↔ 변형 미러 정책" 매트릭스 절**의 비활성 행은 **계보 설명**으로 남긴다 — ADR·측정 문서가
 > 그 이름으로 참조하므로 개명·삭제하면 참조가 전부 깨진다 (ADR-023 의 "개명하지 않는다"와
 > 같은 이유). 되살리는 절차와 **알려진 손실**은 `src/harness_template/deprecated/README.md`.
 
@@ -215,7 +218,7 @@ project-root/
 ```bash
 # main → claude.loope (1:1, 로컬 파일 제외)
 # 목록은 **손으로 적지 않는다** — 검사기가 비교하는 그 집합을 코드가 출력한다.
-rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files --scope ssot) \
+rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files) \
   .claude/ src/harness_template/claude.loope/harness/.claude/
 # 하위 변형은 LINT-MR 오버레이 목록 기준으로 제외 미러
 ```

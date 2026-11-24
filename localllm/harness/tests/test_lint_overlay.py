@@ -79,8 +79,10 @@ class _FixtureBase(unittest.TestCase):
         """`lint.py` 를 복사하되 **선언 목록을 fixture 가 가진 파일로** 바꾼다.
 
         여기서 검증하는 것은 *우리 리포의 선언이 맞는가* 가 아니라 **메커니즘**이다.
-        실제 선언 22종을 그대로 쓰면 fixture 에 없는 20종이 "선언했는데 스캔에 없다" 로
-        터진다 — 그건 fixture 의 사정이지 결함이 아니다. 실제 선언의 건전성은
+        실제 선언을 그대로 쓰면 fixture 에 없는 것들이 "선언했는데 스캔에 없다" 로
+        터진다 — 그건 fixture 의 사정이지 결함이 아니다 (수를 적지 않는다: 세려면
+        `len(lint._CONTENT_OVERLAY_AXES)`. 전 판의 '22종 … 20종' 은 변형 축소로 낡았다).
+        실제 선언의 건전성은
         `RealTreeCoverageTest` 가 실트리에서 본다.
         """
         import re
@@ -178,6 +180,39 @@ class OverlayFixture(_FixtureBase):
         # 아무도 모른다. CONCERN 이 뜨는지 고정한다 (그걸 지우는 변이가 생존했다).
         self.assertIn("git 추적 목록 없음", out,
                       "git 없이 디스크를 훑으면서 아무 말도 하지 않았다 — 조용한 강등이다")
+
+    def test_공유_파일이_하나도_없으면_BLOCK_이다(self):
+        """검사기가 **공회전**하는 상태 — 비교할 사본이 없는데 조용히 PASS 하면 안 된다.
+
+        위 기준선 테스트의 `assertIn("공유 파일", out)` 은 PASS 행의 문구를 볼 뿐이라
+        이 판정을 **관측하지 않는다** (실측: BLOCK→INFO 변이가 생존). 공유가 0 이 되는
+        현실적 경로는 변형을 전부 보관소로 옮기는 것이다 — 그러면 비교 대상이 MAIN
+        하나만 남아 모든 파일의 보유가 1 이 된다.
+        """
+        dep = self.ht / "deprecated"
+        dep.mkdir(parents=True, exist_ok=True)
+        for v in _FIXTURE_VARIANTS:
+            if v == "claude":
+                continue            # 동결 변형은 원래 CO 참여 대상이 아니다
+            (self.ht / v).rename(dep / v)
+        blocks, out = self._run("LINT-CO")
+        self.assertTrue(blocks, f"비교할 사본이 없는데 조용히 통과했다:\n{out}")
+        self.assertIn("공유 파일을 하나도 못 찾았다", "\n".join(blocks))
+
+    def test_git_추적_목록을_못_얻으면_CONCERN_으로_말한다(self):
+        """**라벨까지** 고정한다 — 기준선 테스트는 메시지만 보므로 강등이 숨는다.
+
+        `CONCERN`→`INFO` 변이가 실제로 생존했다. INFO 는 `--strict` 가 세지 않고
+        보고서에서도 눈에 띄지 않으니, 그 상태를 "말했다" 고 할 수 없다. `LINT-SSOT`
+        쪽 같은 판정(`test_git_없이_디스크를_훑으면_조용하지_않다`)과 같은 모양으로 쓴다 —
+        같은 위험에 검사기마다 정책이 다르면 약한 쪽으로 샌다.
+        """
+        out = self._run("LINT-CO")[1]
+        row = next((l for l in out.splitlines() if "git 추적 목록 없음" in l), "")
+        self.assertTrue(row,
+                        "git 없이 디스크를 훑으면서 아무 말도 하지 않았다 — 조용한 강등이다")
+        self.assertIn("| CONCERN |", row,
+                      f"강등이 INFO 로 내려가 묻혔다: {row.strip()[:120]}")
 
     # ── M1·M3: 2026-10-19 사고 재현 ──────────────────────────────────
     def test_M1_일괄복사가_오버레이를_지우면_잡힌다(self):
@@ -297,6 +332,25 @@ class OverlayFixture(_FixtureBase):
         blocks, out = self._run("LINT-CO")
         self.assertTrue(blocks, f"죽은 축 선언이 잡히지 않았다:\n{out}")
         self.assertIn("죽은 축 선언", "\n".join(blocks))
+
+    def test_CO_AXES_에_없는_축을_선언하면_BLOCK_이다(self):
+        """오타난 축은 `_co_profile` 에서 **아무 변형에도 안 걸려** 늘 ∅ 이 된다.
+
+        그러면 그 파일은 "축 ∅ = 어디서나 같아야 함" 으로 읽혀, 의도된 오버레이가
+        갈릴 때마다 거짓 BLOCK 이 나거나 선언이 조용히 무의미해진다. 데이터 쪽은
+        `OverlayDeclarationTest` 가 보지만 그것은 **우리 리포의 선언**을 볼 뿐이라
+        검사기의 판정을 관측하지 않는다 (BLOCK→INFO 변이가 생존).
+        """
+        lintpy = self.root / ".claude" / "bin" / "lint.py"
+        src = lintpy.read_text(encoding="utf-8")
+        old_decl = '".claude/commands/retro.md": {"d2"},'
+        self.assertEqual(src.count(old_decl), 1, "선언을 못 찾았다")
+        lintpy.write_text(
+            src.replace(old_decl, '".claude/commands/retro.md": {"d2", "d-2"},', 1),
+            encoding="utf-8")
+        blocks, out = self._run("LINT-CO")
+        self.assertTrue(blocks, f"`_CO_AXES` 에 없는 축이 통과했다:\n{out}")
+        self.assertIn("_CO_AXES 에 없는 축을 선언했다", "\n".join(blocks))
 
     def test_읽지_못한_파일을_조용히_넘기지_않는다(self):
         """읽지 못한 파일은 그 트리에서 **사라져** 보유 수가 줄고 분할이 틀린 채 통과한다.
@@ -524,6 +578,32 @@ class FreezeManifestTest(unittest.TestCase):
         self.target.write_text("# developer\n아무 원칙도 없다\n", encoding="utf-8")
         self._manifest("karpathy")
         self.assertIn("4원칙 제목이 하나도 없다", "\n".join(self._blocks()))
+
+    def test_동결_파일이_사라지면_BLOCK_이다(self):
+        """매니페스트는 그대로인데 파일만 빠져나간 모양 — 해시 대조가 **할 일이 없어진다**.
+
+        옮기기(`git mv`)로 재현한다. 파일이 없으면 해시 비교 자체가 성립하지 않으므로
+        "바뀌었다" 판정이 이 경우를 덮어 주지 않는다 — 별도 판정이고, 그래서 별도
+        테스트가 필요하다 (BLOCK→INFO 변이가 생존했다).
+        """
+        self.target.rename(self.root / "moved-away.md")
+        self.assertFalse(self.target.exists(), "fixture 가 이동을 재현하지 못했다")
+        blocks = self._blocks()
+        self.assertTrue(blocks, "동결 파일이 사라졌는데 통과했다")
+        self.assertIn("동결 파일이 사라졌다", "\n".join(blocks))
+
+    def test_동결_트리에_심볼릭_링크가_있으면_BLOCK_이다(self):
+        """링크는 해시 대조를 **우회**한다 — 가리키는 곳을 바꾸면 내용이 따라 바뀐다.
+
+        `LINT-SSOT`·`LINT-CO` 와 정책을 통일한 판정이다 (같은 위험에 검사기마다 정책이
+        다르면 약한 쪽으로 샌다). 메시지를 이름으로 못 박는 이유: 링크 판정을 지우면
+        `is_file()` 이 링크를 따라가 "매니페스트에 없는 파일" 로 **다른** BLOCK 이 나므로,
+        "BLOCK 이 있다" 만 보면 이 판정이 사라진 것을 구별하지 못한다.
+        """
+        (self.target.parent / "linked.md").symlink_to(self.target)
+        blocks = self._blocks()
+        self.assertIn("심볼릭 링크", "\n".join(blocks),
+                      "동결 트리의 링크가 조용히 지나갔다 — 해시 대조를 우회한다")
 
     def test_매니페스트에_없는_동결_파일이_있으면_거부된다(self):
         """새로 들어온 파일은 동결 밖이라 아무 가드도 보지 않는다."""
@@ -1248,12 +1328,30 @@ class FreezeManifestShapeTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _run(self, body: str) -> tuple:
-        (self.root / ".claude" / "freeze-manifest.json").write_text(body, encoding="utf-8")
+    def _check(self) -> tuple:
+        """매니페스트를 **쓰지 않고** 돌린다 — 파일 부재 자체가 입력인 경우가 있다."""
         res = subprocess.run([sys.executable, str(self.root / ".claude" / "bin" / "lint.py"),
                               "check", "--only", "LINT-FREEZE", "--strict"],
                              capture_output=True, text=True, cwd=str(self.root))
         return res.returncode, res.stdout
+
+    def _run(self, body: str) -> tuple:
+        (self.root / ".claude" / "freeze-manifest.json").write_text(body, encoding="utf-8")
+        return self._check()
+
+    def test_매니페스트가_없으면_BLOCK_이다(self):
+        """손상 3종의 **0번째** — 파일이 아예 없는 경우.
+
+        나머지 케이스는 전부 매니페스트를 쓰고 시작하므로 이 경로를 한 번도 태우지
+        않았다 (BLOCK→INFO 변이가 생존). 매니페스트가 없으면 동결은 **강제되지 않는
+        채로** 조용해진다 — 비었을 때(`{"files": {}}`)를 공회전으로 막는 것과 같은 이유로
+        부재도 BLOCK 이다.
+        """
+        self.assertFalse((self.root / ".claude" / "freeze-manifest.json").exists(),
+                         "fixture 가 이미 매니페스트를 썼다 — 부재를 재현하지 못한다")
+        code, out = self._check()
+        self.assertEqual(code, 1, f"매니페스트가 없는데 통과했다:\n{out}")
+        self.assertIn("동결 매니페스트가 없다", out)
 
     def test_최상위가_dict_가_아니면_모양_오류로_거부된다(self):
         code, out = self._run("[]")
@@ -1321,6 +1419,31 @@ class DocSymbolTest(unittest.TestCase):
         n = len(mod._SCOPE_RULES)
         code, out = self._run(f"규칙 <!-- lint:len _SCOPE_RULES -->{n}<!-- /lint --> 행.\n")
         self.assertEqual(code, 0, f"맞는 숫자가 막혔다:\n{out}")
+
+    def test_lint_len_의_심볼이_코드에_없으면_BLOCK_이다(self):
+        """출처 주석은 **인용 검사를 통과하지 않는다** — 백틱이 없어 `cited` 가 못 본다.
+
+        그래서 유령 심볼에 출처를 달면 "인용했는데 없다" 쪽이 아니라 **이 판정**이
+        잡아야 하고, 이 판정이 없으면 숫자가 아무 근거도 없이 통과한다 (BLOCK→INFO
+        변이가 생존). 위 `test_숫자는_출처를_달면_기계가_맞춘다` 는 실재 심볼만 쓰므로
+        이 경로를 태우지 않는다.
+        """
+        code, out = self._run("행 <!-- lint:len _GHOST_SYMBOL -->3<!-- /lint --> 개.\n")
+        self.assertEqual(code, 1, f"없는 심볼에 출처를 달았는데 통과했다:\n{out}")
+        self.assertIn("의 심볼이 코드에 없다", out)
+
+    def test_다른_모듈의_심볼은_길이를_잴_수_없어_BLOCK_이다(self):
+        """존재 검사는 `.claude/bin/**` 전체, 길이는 `lint.py` 자신 — 그 **비대칭**이 입력이다.
+
+        다른 모듈의 컨테이너는 존재 검사를 통과하므로 위 판정에 걸리지 않고, 길이도
+        잴 수 없다. 둘 사이로 빠지는 이 구간을 막지 않으면 숫자가 검사되지 않은 채
+        출처만 달고 있게 된다 (BLOCK→INFO 변이가 생존).
+        """
+        (self.root / ".claude" / "bin" / "helper.py").write_text(
+            "_HELPER_ROWS = [1, 2, 3]\n", encoding="utf-8")
+        code, out = self._run("행 <!-- lint:len _HELPER_ROWS -->3<!-- /lint --> 개.\n")
+        self.assertEqual(code, 1, f"잴 수 없는 심볼의 숫자가 통과했다:\n{out}")
+        self.assertIn("길이를 잴 수 없다", out)
 
     def test_환경변수_같은_비코드_심볼은_허용된다(self):
         code, out = self._run("`CLAUDE_PROJECT_DIR` 아래에서 돈다.\n")
@@ -1426,8 +1549,40 @@ class MirrorCommandTest(unittest.TestCase):
 
         5차 MUST-1 이 지목한 구체적 위험을 이름으로 고정한다 — 머신 로컬 Atlassian
         허용 목록이 loope 로 복사되면 3-C 철칙(허락한 대상에만 쓴다)이 깨진다.
+
+        단언 대상은 **명령의 출력**이지 `_ssot_rel_files` 의 반환이 아니다 (7차 MUST-1·
+        SHOULD-5). 전 판은 함수를 직접 불러서, 명령이 제외를 끄는 인자를 갖고 있어도
+        아무것도 보지 못했다 — 실측으로 `--scope co` 가 83 → 132 줄을 냈고 그 안에
+        `atlassian-targets.json` 이 있었는데 이 테스트는 초록이었다. 사람이 돌리는 것은
+        함수가 아니라 명령이다.
         """
-        files = set(self.lint._ssot_rel_files(self.lint._CLAUDE_DIR, True))
+        r = subprocess.run([sys.executable, str(_ROOT / ".claude/bin/lint.py"),
+                            "mirror-files"], cwd=str(_ROOT),
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, f"mirror-files 가 실패했다:\n{r.stderr[:400]}")
+        files = {ln for ln in r.stdout.splitlines() if ln.strip()}
+        self.assertTrue(files, "미러 목록이 비었다 — 대조가 공회전이다")
         for leak in ("atlassian-targets.json", "settings.json", "settings.local.json",
                      "host.json", "bin/live_status.sh"):
             self.assertNotIn(leak, files, f"머신 로컬 파일이 미러 대상이다: {leak}")
+        self.assertEqual(files,
+                         set(self.lint._ssot_rel_files(self.lint._CLAUDE_DIR, True)),
+                         "명령의 출력이 검사기의 비교 집합과 다르다 — 경계가 둘이 됐다")
+
+    def test_미러_명령은_경계를_고를_인자를_받지_않는다(self):
+        """고를 수 없으면 **틀리게 고를 수도 없다** (7차 MUST-1 종료 조건).
+
+        `--scope co` 는 `_ssot_rel_files` 의 `scoped: bool` 에 False 를 넘겨 제외를
+        통째로 껐다. 인자가 하나라도 생기면 조합마다 위 단언이 필요해지므로, 조합이
+        하나임을 여기서 고정한다.
+        """
+        r = subprocess.run([sys.executable, str(_ROOT / ".claude/bin/lint.py"),
+                            "mirror-files", "--help"], cwd=str(_ROOT),
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+        body = r.stdout.split("options:", 1)[-1]
+        extra = [ln.strip() for ln in body.splitlines()
+                 if ln.strip().startswith("-") and "-h" not in ln]
+        self.assertEqual(extra, [],
+                         f"mirror-files 가 인자를 받는다: {extra} — "
+                         "경계를 고를 수 있으면 틀리게 고를 수 있다 (7차 MUST-1)")

@@ -2131,9 +2131,10 @@ def _ssot_excluded(rel: str, scoped: bool) -> bool:
 
 
 
-#: `_ssot_rel_files` 가 **제외로 떨군** 상대경로 (루트별). 양의 목록이 "제외해서 0건"
-#: 과 "원래 없어서 0건" 을 구별하는 데 쓴다 — 전자만 결함이다.
-_SSOT_DROPPED: dict = {}
+# 전엔 여기에 `_SSOT_DROPPED`(제외가 떨군 것을 스스로 적는 장부)가 있었다. 6차 MUST-1 이
+# 양의 목록을 장부에서 **git 모집단**(`_ssot_population`)으로 바꾼 뒤 아무도 읽지 않는
+# 쓰기 전용 상수로 남았고, 7차 SHOULD-1 에서 지웠다. 위 2112행 주석이 세운 규율과 같다 —
+# 죽은 상수는 그 자체가 함정이고, 그 규율을 세운 커밋이 바로 옆에 하나를 남겨 뒀다.
 
 #: `git ls-files` 를 쓰지 못한 루트 — `check_ssot` 이 CONCERN 으로 보고한다.
 _SSOT_UNTRACKED: set = set()
@@ -2182,7 +2183,6 @@ def _ssot_rel_files(root: Path, scoped: bool = True) -> dict:
         # 조용히 디스크로 내려가지 않는다 — CO 는 CONCERN 을 내는데 SSOT 만 침묵하면
         # 같은 위험에 정책이 둘이 된다 (5차 SHOULD-1).
         _SSOT_UNTRACKED.add(str(root))
-    dropped: set = set()
     for path in root.rglob("*"):
         # symlink 는 따라가지 않는다 — loope 쪽에 main 을 가리키는 링크를 두면
         # 해시가 같아 drift 가 가려진다 (재리뷰 NICE-1).
@@ -2198,14 +2198,13 @@ def _ssot_rel_files(root: Path, scoped: bool = True) -> dict:
         if tracked is not None and rel not in tracked:
             continue        # 로컬 산출물 — 미러 계약 밖이다
         if _ssot_excluded(rel, scoped):
-            dropped.add(rel)   # **제외로 빠진 것**만 따로 센다 — 양의 목록이
-            continue           # "제외해서 0건" 과 "원래 없어서 0건" 을 구별한다
+            continue        # 표의 ssot 뷰가 떨군다 — 양의 목록은 git 모집단
+                            # (`_ssot_population`)으로 판정하므로 따로 세지 않는다
         try:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
         except OSError:
             continue
         out[rel] = digest
-    _SSOT_DROPPED[str(root)] = dropped
     return out
 
 
@@ -3629,8 +3628,17 @@ def cmd_mirror_files(args) -> int:
 
     loope 에만 있는 파일은 이 목록으로 지워지지 않지만, 그것은 `check_ssot` 이
     "loope 에만 존재" BLOCK 으로 이미 잡는다 — `--delete` 를 권하지 않는 이유다.
+
+    **`--scope` 인자는 없다** (7차 MUST-1). 전엔 `--scope {ssot,co}` 를 받아
+    `_ssot_rel_files(…, args.scope == "ssot")` 로 넘겼는데, 그 둘째 인자는 scope
+    선택이 아니라 `scoped: bool`(제외를 적용하는가)이다. 그래서 `--scope co` 는
+    **제외를 전부 끄고** 머신 로컬 파일을 미러 목록으로 냈다 — 실측 83 → 132 줄,
+    새는 것에 `atlassian-targets.json`·`settings.json`·`host.json`·`state/` 가 있다.
+    help 가 "rsync --files-from 입력" 이라 적으므로 그대로 돌리면 **Atlassian 허용
+    목록이 loope 로 복사된다** (CLAUDE.md 3-C 철칙 위반). `co` 를 쓰는 소비자는 0곳
+    이었다. 인자를 없애 조합을 하나로 만든다 — 고를 수 없으면 틀리게 고를 수도 없다.
     """
-    for rel in sorted(_ssot_rel_files(_CLAUDE_DIR, args.scope == "ssot")):
+    for rel in sorted(_ssot_rel_files(_CLAUDE_DIR, True)):
         print(rel)
     return 0
 
@@ -3683,7 +3691,8 @@ def main() -> int:
         "mirror-files",
         help="main→loope 미러 대상 파일 (rsync --files-from 입력). "
              "검사기가 비교하는 **그 집합**이라 경계가 하나다")
-    mf.add_argument("--scope", default="ssot", choices=("ssot", "co"))
+    # 인자를 받지 않는다 — `--scope co` 가 제외를 통째로 꺼서 머신 로컬 파일
+    # (atlassian-targets.json 등)을 미러 목록으로 냈다 (7차 MUST-1, cmd_mirror_files 참조).
 
     args = parser.parse_args()
 

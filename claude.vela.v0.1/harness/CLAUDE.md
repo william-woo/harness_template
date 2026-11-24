@@ -82,7 +82,7 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 `permissions.ask` 에 위 패턴을 등재해 자동 허용을 오버라이드한다 (precedence: deny > ask > allow).
 `rm -rf /`·`~`·`$HOME` 류는 `deny` 로 **완전 차단**한다.
 
-> **변형별 적용**: 3-A·3-B 는 자율 변형 14종 전부. 3-C 는 Atlassian 커넥터를 쓰는
+> **변형별 적용**: 3-A·3-B 는 자율 변형 전부. 3-C 는 Atlassian 커넥터를 쓰는
 > **vela 계열에만** 등재한다 — LINT-MR-15 의 오버레이 격리를 설정에서도 지킨다
 > (커넥터가 없는 변형에 규칙만 넣으면 영영 매칭되지 않는 죽은 설정이 된다).
 
@@ -135,10 +135,13 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 >
 > `claude.loope` · `claude.vela.v0.1` · `localllm` 만 유지하고, 나머지 13종은
 > `src/harness_template/deprecated/` 로 **이동**했다 (`git mv` — 삭제가 아니다).
-> 동결 baseline(`claude/`·`openai/`)도 함께 옮겼으므로 **LINT-FREEZE 는 지킬 대상이 없어
-> INFO 로 내려간다**. 거버넌스 검사기(LINT-MR/CO/SSOT/FREEZE)는 `deprecated/` 를 보지 않는다.
+> 동결 baseline(`claude/`·`openai/`)도 함께 옮겼지만 **동결은 그대로 강제된다** —
+> 매니페스트 경로에 `deprecated/` 접두를 끼우니 해시가 전부 맞아서, 공짜로 유지되는
+> 가드를 버릴 이유가 없었다. 면제는 **drift 검사(LINT-MR/CO/SSOT)뿐**이다.
+> "뒤처졌는가"(면제)와 "바뀌었는가"(강제)는 반대 방향의 사실이라 함께 끄면 안 된다
+> — `python3 .claude/bin/lint.py check --only=LINT-FREEZE` 로 확인한다.
 >
-> 아래 표와 816 행 매트릭스의 비활성 행은 **계보 설명**으로 남긴다 — ADR·측정 문서가
+> 아래 표와 **"메인 ↔ 변형 미러 정책" 매트릭스 절**의 비활성 행은 **계보 설명**으로 남긴다 — ADR·측정 문서가
 > 그 이름으로 참조하므로 개명·삭제하면 참조가 전부 깨진다 (ADR-023 의 "개명하지 않는다"와
 > 같은 이유). 되살리는 절차와 **알려진 손실**은 `src/harness_template/deprecated/README.md`.
 
@@ -258,7 +261,7 @@ project-root/
 ```bash
 # main → claude.loope (1:1, 로컬 파일 제외)
 # 목록은 **손으로 적지 않는다** — 검사기가 비교하는 그 집합을 코드가 출력한다.
-rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files --scope ssot) \
+rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files) \
   .claude/ src/harness_template/claude.loope/harness/.claude/
 # 하위 변형은 LINT-MR 오버레이 목록 기준으로 제외 미러
 ```
@@ -956,7 +959,10 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
   `limit: {context, output}` 이 없으면 추론 중간에 잘려 도구 호출이 **0건**이 된다 (`finish=length`).
   `opencode-setup.sh` 가 등재·보정을 자동 처리. `limit` 은 두 필드를 **모두** 요구 — 하나만 넣으면
   OpenCode 가 `Configuration is invalid` 로 전 실행을 거부한다
-- 오버레이 프로필은 부모와 동일하므로 LINT-MR 의 localllm 등재 지점 6곳에 **함께** 등재한다
+- 오버레이 프로필은 부모와 동일하므로 **`_VARIANTS_WITH_*` 중 `localllm` 을 포함하는 것 전부**에
+  함께 등재한다. **수를 적지 않는다** — 집합을 이름으로 가리킨다 (전 판의 '등재 지점 6곳' 은
+  낡아 있었고, 그 자리에 적은 `grep -c '"localllm"'` 도 7을 내 **또 틀렸다**. 문자열을 세면
+  선언이 아닌 출현까지 센다 — 세는 명령은 세는 대상이 맞아야 처방이다)
 
 **vela 버전 계보** (F032 신설 — ADR-023):
 - **배포 단위 변형은 `claude.vela.v<major>.<minor>`** 로 명명한다. 첫 릴리스는 `claude.vela.v0.1`
