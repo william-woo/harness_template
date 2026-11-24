@@ -672,6 +672,77 @@ class FreezeManifestTest(unittest.TestCase):
         self.assertIn("공회전", "\n".join(self._blocks()))
 
 
+class FreezeArchivedLayoutTest(unittest.TestCase):
+    """보관 배치에서 **스캔**이 닿는가 (F021 QA 차단 1).
+
+    `FreezeManifestTest.test_보관소로_옮겨도_동결은_계속_강제된다` 는 이동 후 **해시**가
+    계속 맞는지만 본다. 그래서 2026-10-23 이후 **스캔 절반이 죽어 있는 것을 못 봤다** —
+    "매니페스트에 없는 파일"·symlink 스캔의 루트가 `(_HT/"claude"/"harness",
+    _HT/"openai"/"harness")` 리터럴 쌍이라, 트리가 `deprecated/` 로 가자 `is_dir()` 이
+    False 가 되어 `continue` 로 조용히 빠졌다. 실측: 보관된 baseline 에 loop 오버레이
+    파일과 symlink 를 넣어도 `lint --strict` 가 **exit 0**.
+
+    그걸 지키던 테스트가 초록이었던 이유는 **fixture 를 옛 위치에 지었기** 때문이다.
+    변이가 죽어도 fixture 가 실배치와 다르면 "관측됐다" 는 거짓이다 (rubric Q3).
+    그래서 이 클래스는 처음부터 **보관 배치로** 짓는다.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / ".claude" / "bin").mkdir(parents=True)
+        shutil.copy2(_LINT, self.root / ".claude" / "bin" / "lint.py")
+        self.base = (self.root / "src" / "harness_template" / "deprecated" /
+                     "claude" / "harness" / ".claude" / "agents")
+        self.base.mkdir(parents=True)
+        self.target = self.base / "developer.md"
+        self.target.write_text("# developer\n## Simplicity First\n본문\n", encoding="utf-8")
+        self._write_manifest()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write_manifest(self, extra: dict | None = None):
+        files = {str(self.target.relative_to(self.root)): {
+            "sha256": hashlib.sha256(self.target.read_bytes()).hexdigest(),
+            "reason": "karpathy"}}
+        files.update(extra or {})
+        (self.root / ".claude" / "freeze-manifest.json").write_text(
+            json.dumps({"files": files}, ensure_ascii=False), encoding="utf-8")
+
+    def _blocks(self) -> list:
+        res = subprocess.run(
+            [sys.executable, str(self.root / ".claude" / "bin" / "lint.py"),
+             "check", "--only", "LINT-FREEZE"],
+            capture_output=True, text=True, cwd=str(self.root))
+        return [ln for ln in res.stdout.splitlines() if "| BLOCK |" in ln]
+
+    def test_보관_배치의_기준선은_통과한다(self):
+        """음성 대조 — 보관 배치 자체가 BLOCK 을 내지는 않는다."""
+        self.assertEqual(self._blocks(), [])
+
+    def test_보관된_동결_트리의_새_파일이_BLOCK_이다(self):
+        """스캔 루트가 옛 리터럴이면 이 파일이 **보이지 않는다**."""
+        (self.base / "evil.md").write_text("smuggled\n", encoding="utf-8")
+        self.assertIn("매니페스트에 없는 파일", "\n".join(self._blocks()))
+
+    def test_보관된_동결_트리의_symlink_가_BLOCK_이다(self):
+        (self.base / "linked.md").symlink_to("developer.md")
+        self.assertIn("심볼릭 링크", "\n".join(self._blocks()))
+
+    def test_매니페스트가_가리키는_트리가_없으면_건너뛰지_않고_BLOCK_이다(self):
+        """못 읽은 것을 '깨끗하다' 로 읽지 않는다 (rubric M3).
+
+        전 판의 `if not base.is_dir(): continue` 한 줄이 가드를 통째로 끈 지점이다.
+        """
+        self._write_manifest({
+            "src/harness_template/deprecated/ghost/harness/.claude/agents/x.md":
+                {"sha256": "0" * 64, "reason": "phase0"}})
+        out = "\n".join(self._blocks())
+        self.assertIn("동결 트리가 디렉토리가 아니다", out,
+                      f"매니페스트가 없는 트리를 가리키는데 조용하다:\n{out}")
+
+
 class ScopeRuleTableTest(unittest.TestCase):
     """제외 **규칙 표**를 순회한다 — F021 AC6 의 본체.
 
@@ -1645,6 +1716,35 @@ class MirrorCommandTest(unittest.TestCase):
                          "문서가 인용한 명령을 argparse 가 거부한다 (문서가 코드보다 "
                          "앞서갔거나 인자가 사라졌다). 산문에 백틱 없이 쓴 명령이라면 "
                          "조사가 인자로 들어간 것일 수 있으니 백틱으로 감싸라:\n  "
+                         + "\n  ".join(bad))
+
+    def test_가이드에_규칙_범위_번호가_없다(self):
+        """`MR-1~13` 같은 **범위 리터럴**은 규칙이 늘면 반드시 낡는다 (F021 AC4).
+
+        main·loope 는 "규칙 번호·개수는 적지 않는다 (세려면 `grep -c …`)" 로 고쳐졌는데
+        **그 수정이 localllm·vela 사본에 가지 않았다** — localllm 은 `MR-1~13` 인데 같은
+        트리의 `lint.py` 는 MR-15 였다 (F021 QA 차단 2). `CLAUDE.md` 는 변형별로 내용이
+        달라 **LINT-CO 가 보지 않으므로**, 사본마다 읽는 테스트가 없으면 아무도 모른다.
+        같은 클래스가 이 Feature 에서 **여섯 번** 재발했고 전부 "사본 일부에만 갔다" 였다.
+
+        `docs/adr/` 는 대상이 아니다 — ADR-015 는 이 리터럴을 **반례로** 인용한다
+        ("`LINT-MR-1~13` 은 MR-14·15 가 생긴 날 낡았다"). 금지하려는 것은 인용이 아니라
+        **현행 규칙을 범위로 적는 것**이다.
+        """
+        pat = _re.compile(r"MR-\d+\s*~\s*\d+")
+        guides = [d for d in self._documented_docs() if d.name == "CLAUDE.md"]
+        self.assertGreaterEqual(len(guides), 2,
+                                f"읽은 가이드가 {len(guides)}개뿐이다 — 사본 탐색이 깨졌다 (공회전)")
+        bad = []
+        for doc in guides:
+            rel = str(doc.relative_to(_ROOT))
+            for line_no, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
+                if pat.search(line):
+                    bad.append(f"{rel}:{line_no} — {line.strip()[:90]}")
+        self.assertEqual(bad, [],
+                         "가이드가 규칙 범위 번호를 적었다 — 규칙이 늘면 낡는다. "
+                         "수를 적지 말고 세는 명령을 적어라 "
+                         "(`grep -c \"MR-[0-9]*:\" .claude/bin/lint.py`):\n  "
                          + "\n  ".join(bad))
 
     def test_미러_명령은_경계를_고를_인자를_받지_않는다(self):

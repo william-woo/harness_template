@@ -874,7 +874,8 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 - `.claude/commands/verify-loop.md`, `.claude/state/verify-loop/` (루프 상태)
 
 회귀 방지: `lint.py check --only=LINT-SSOT` (main ≡ loope 내용 정합, ADR-015)
-+ `--only=LINT-MR` (변형 오버레이 격리) 로 자동 가드 (MR-1~13 / F011 신설·F012 확장·F013 MR-8·F015 MR-9·F016 MR-10·F018 MR-11·F019 MR-12·F020 MR-13 추가).
++ `--only=LINT-MR` (변형 오버레이 격리 — **파일** 단위) 로 자동 가드.
+규칙 번호·개수는 적지 않는다 (세려면 `grep -c "MR-[0-9]*:" .claude/bin/lint.py`) — 적어 둔 번호가 세 번 낡았다.
 
 ---
 

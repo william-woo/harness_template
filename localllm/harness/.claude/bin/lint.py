@@ -2536,9 +2536,39 @@ def check_freeze() -> list:
                                       "사유가 거짓이거나 동기화가 되돌려졌다"))
 
     # 매니페스트에 없는 동결 파일 — 새로 들어온 것은 동결 밖이라 가드가 0이 된다
+    #
+    # **스캔 루트는 매니페스트에서 도출한다** (F021 QA 차단 1). 전엔
+    # `(_HT/"claude"/"harness", _HT/"openai"/"harness")` 리터럴 쌍이었는데, 2026-10-23 에
+    # 동결 트리가 `deprecated/` 아래로 옮겨가자 `is_dir()` 이 False 가 되어 `continue` 로
+    # **조용히 빠졌다**. 매니페스트 경로는 같은 커밋에서 갱신돼 해시 53/53 은 맞았으므로
+    # `lint --strict` 는 0 BLOCK 이었다 — 실측: 보관된 baseline 에 loop 오버레이 파일과
+    # symlink 를 넣어도 exit 0. 즉 **해시는 강제되는데 "매니페스트에 없는 파일" 은 아니었다**
+    # (2026-10-19 사고의 (1)+(2) 모양이 다시 열려 있었다).
+    #
+    # 손 목록과 도출의 차이가 여기서 드러난다 — 트리가 움직이면 손 목록은 **무신호로**
+    # 빠지고 도출은 따라온다. 지키던 테스트가 fixture 를 옛 위치에 지어서 초록이었던 것도
+    # 같은 뿌리다 (rubric Q3: "실트리가 깨끗한 것에 기대지 않는다").
     tracked = set(manifest)
-    for base in (_HT / "claude" / "harness", _HT / "openai" / "harness"):
+    roots = set()
+    for rel in manifest:
+        parts = rel.split("/")
+        if "harness" in parts:
+            roots.add(_PROJECT_ROOT.joinpath(*parts[:parts.index("harness") + 1]))
+    if manifest and not roots:
+        bad += 1
+        results.append(_issue(
+            checker, BLOCK, ".claude/freeze-manifest.json",
+            "매니페스트 경로에서 동결 트리 루트를 도출하지 못했다 — 스캔이 통째로 "
+            "비므로 '매니페스트에 없는 파일' 가드가 0 이 된다"))
+    for base in sorted(roots):
         if not base.is_dir():
+            # **skip 이 아니라 BLOCK** 이다. 못 읽은 것을 '깨끗하다' 로 읽는 순간
+            # 가드가 조용히 사라진다 (rubric M3 — 범위를 구하지 못하면 거부한다).
+            bad += 1
+            results.append(_issue(
+                checker, BLOCK, str(base.relative_to(_PROJECT_ROOT)),
+                "매니페스트가 가리키는 동결 트리가 디렉토리가 아니다 — 스캔을 "
+                "건너뛰면 그 트리에 무엇이 들어와도 아무도 보지 않는다"))
             continue
         for q in sorted(base.rglob("*")):
             if q.is_symlink():

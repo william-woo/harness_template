@@ -976,7 +976,8 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
   **우리 리포가 SSOT**, Atlassian 은 발행 대상 — 역반영 금지. 발행은 **PR 과 같은 승인 층위**
 
 회귀 방지: `lint.py check --only=LINT-SSOT` (main ≡ loope 내용 정합, ADR-015)
-+ `--only=LINT-MR` (변형 오버레이 격리) 로 자동 가드 (MR-1~15 / F011 신설·F012 확장·F013 MR-8·F015 MR-9·F016 MR-10·F018 MR-11·F019 MR-12·F020 MR-13·F028 MR-14·F030 변형 등재·F032 MR-15 추가).
++ `--only=LINT-MR` (변형 오버레이 격리 — **파일** 단위) 로 자동 가드.
+규칙 번호·개수는 적지 않는다 (세려면 `grep -c "MR-[0-9]*:" .claude/bin/lint.py`) — 적어 둔 번호가 세 번 낡았다.
 
 ---
 
