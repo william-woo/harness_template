@@ -1,0 +1,1061 @@
+#!/usr/bin/env python3
+"""
+plan_lint.py — 기획 산출물(제품 brief) 정합성 검사기.
+
+개발 하네스의 `lint.py` 가 거버넌스 정합성을 보듯, 이 검사기는 **제품 brief 가
+합의 가능한 상태인가** 를 본다. 판정 범위는 ADR-026 결정 4 가 정한 경계 안이다 —
+**문서를 읽어서 알 수 있는 사실만** 본다 (ADR-025 관통 원칙).
+
+보는 것 / 보지 않는 것:
+
+    본다      ID 가 유일한가 · 지표에 수치·단위·측정수단·기한이 있는가
+              · 요구사항이 지표에 닿는가 · 참조가 해소되는가 · 범위가 겹치는가
+              · 미해결 가정이 남은 채 status 가 올라갔는가
+    안 본다   그 수치가 **옳은 목표인가** · 그 측정수단이 **정말 그것을 재는가**
+              · 현재값이 **실제로 측정된 값인가** · 문제 정의가 **진짜 문제인가**
+
+뒤쪽은 판정자(product-manager / reviewer)가 `.claude/rubrics/plan-review.md` 로
+채점한다. 검사기를 더 똑똑하게 만들어 덮지 않는다 (ADR-015 결정 8 의 입장 상속).
+
+## fail-closed — 이 파일의 존재 이유
+
+"읽지 못했다"(모름)를 "0 건이다"(사실)로 읽지 않는다. 요구사항 절이 있는데
+`### R1 — ` 형식을 0 건 읽었다면 그것은 *요구사항이 없는 문서*가 아니라
+*우리가 못 읽은 문서*다. 구별하지 않으면 뒤의 검사기가 한꺼번에 공회전한다 —
+PLAN-TRACE 는 고아 0건으로, PLAN-SCOPE 는 교집합 ∅ 로, PLAN-MET 은 대상 0 으로
+전부 초록이 된다 (ADR-026 결정 3).
+
+문서가 SSOT 이므로 JSON 원장이 공짜로 주던 둘을 **이 파일이 떠안는다**:
+키 유일성(PLAN-ID)과 '읽었다' 의 보장(PLAN-PARSE). `json.load` 는 실패하면
+예외를 던지지만 정규식은 **0건을 돌려준다**.
+
+사용법:
+    python3 plan_lint.py check                      # docs/product/*.md 전부
+    python3 plan_lint.py check --target <경로>       # 특정 문서만
+    python3 plan_lint.py check --only PLAN-MET      # 특정 검사기만
+    python3 plan_lint.py check --strict             # BLOCK 1건이라도 있으면 exit 1
+    python3 plan_lint.py sections                   # 필수 절 목록(도출) 출력
+    python3 plan_lint.py checkers                   # 검사기 목록(도출) 출력
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# 경로 · 라벨
+# ---------------------------------------------------------------------------
+
+_HARNESS_ROOT = Path(__file__).resolve().parents[2]
+_PRODUCT_DIR = _HARNESS_ROOT / "docs" / "product"
+
+# 라벨 — 개발 하네스 `lint.py` 와 같은 어휘를 쓴다 (판정을 옮겨 읽을 수 있게)
+BLOCK = "BLOCK"
+CONCERN = "CONCERN"
+INFO = "INFO"
+PASS = "PASS"
+
+# 모호 패턴 — `lint.py` 의 `_VAGUE_PATTERNS` 의 **사본이 아니다** (ADR-026 결정 5).
+# 개발 쪽은 동작 서술의 모호함("잘 동작한다")을 보고, 기획 쪽은 가치 서술의
+# 모호함("사용자가 좋아한다")을 본다 — 별개의 사실이므로 사본 문제가 성립하지 않는다.
+#
+# 이 목록은 **열거형**이다 (rubric R1). 종료 조건을 여기 적어 둔다:
+#   목록을 고정하는 테스트(`test_모호_패턴_목록이_고정된다`)가 있고, 패턴이 늘거나
+#   줄면 그 테스트가 **패턴 이름으로** 실패하면 닫는다. 오탐 1건마다 패턴을 더하는
+#   라운드는 열지 않는다 — 라벨이 CONCERN 이라 오탐의 비용은 차단이 아니라 소음이다.
+_VAGUE_PATTERNS = (
+    "빠르게", "빠른", "쾌적", "편리", "직관적", "자연스럽", "개선된", "향상된",
+    "최적화", "혁신적", "사용자 친화", "만족도 향상", "대폭", "상당히", "많이",
+    "seamless", "intuitive", "better", "faster",
+)
+_VAGUE_RE = re.compile("|".join(re.escape(p) for p in _VAGUE_PATTERNS), re.IGNORECASE)
+
+# 문서 생애주기 — 뒤로 갈수록 엄격해진다.
+# 기획 중인 문서를 게이트가 가로막으면 아무도 안 쓰게 되므로 draft 는 느슨하다.
+# `agreed` 로 올리는 것은 **사람의 결정이다** — 에이전트가 이 필드를 올리지 않는다
+# (ADR-026 결정 7, 3-C 철칙의 "허용 목록에 넣는 것은 사람의 결정이다" 와 같은 형식).
+_STATUSES = ("draft", "review", "agreed")
+
+# 노드 종류: 접두 → (사람이 읽는 이름, 이 노드를 담는 절 번호)
+_NODE_KINDS = {
+    "U": ("사용자", 1),
+    "P": ("문제", 1),
+    "R": ("요구사항", 3),
+    "A": ("가정", 6),
+}
+
+# 절 번호 → 그 절이 담는 노드 접두 (위 표에서 **도출**한다 — 손으로 적지 않는다)
+_SECTION_KINDS: dict = {}
+for _kind, (_label, _num) in _NODE_KINDS.items():
+    _SECTION_KINDS.setdefault(_num, set()).add(_kind)
+
+# 필수 절 — 번호와 제목. 검사기·커맨드·템플릿이 이 하나에서 도출한다.
+_REQUIRED_SECTIONS = (
+    (1, "문제 / 사용자"),
+    (2, "가치 가설"),
+    (3, "요구사항"),
+    (4, "성공지표"),
+    (5, "범위"),
+    (6, "가정 · 리스크"),
+)
+
+# 성공지표 표의 열 — 수를 세지 않고 이름으로 가리킨다
+_METRIC_COLUMNS = ("지표", "현재값", "목표값", "측정수단", "기한")
+
+# 가로 공백만 쓴다 — `\s` 는 개행을 포함해서, 제목이 빈 노드(`### A2 — `)가
+# **다음 줄을 제목으로 삼킨다**. 그러면 '제목이 비었다' 판정이 영영 안 걸린다.
+_NODE_RE = re.compile(r"^###[ \t]+([A-Z])(\d+)[ \t]+—[ \t]*(.*)$", re.MULTILINE)
+_SECTION_RE = re.compile(r"^##[ \t]+(\d+)\.[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+_REF_RE = re.compile(r"\[([A-Z])(\d+)\]")
+# 범위 항목의 **머리** 참조 — 귀속은 위치가 정한다 (사유 안의 인용과 구별)
+_BULLET_REF_RE = re.compile(r"^\s*[-*]\s*\[([A-Z])(\d+)\]", re.MULTILINE)
+_METRIC_ROW_RE = re.compile(r"^\|[ \t]*(M\d+)[ \t]*\|(.+)$", re.MULTILINE)
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
+# 비교·한정 어휘 — 단위를 추출할 때 걷어낸다
+_QUALIFIER_RE = re.compile(r"(이하|이상|미만|초과|까지|내외|±|<=|>=|<|>|~|\+|-)")
+
+
+def _blank_fences(text: str) -> str:
+    """
+    코드 펜스(``` … ```) 안을 빈 줄로 바꾼다. 행 수는 보존한다.
+
+    **파싱 자체가 펜스를 뺀다.** 검사 쪽에서만 빼면 파서는 예시 마크다운의
+    `### R9 — 예시` 를 진짜 노드로 읽어 버려, 같은 사실에 술어가 둘이 된다.
+    """
+    out, inside = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            inside = not inside
+            out.append("")
+            continue
+        out.append("" if inside else line)
+    return "\n".join(out)
+
+
+def _issue(checker_id: str, label: str, target: str, message: str) -> dict:
+    """단일 검사 결과 딕셔너리를 생성한다 (`lint.py._issue` 와 같은 모양)."""
+    return {"id": checker_id, "label": label, "target": target, "message": message}
+
+
+# ---------------------------------------------------------------------------
+# 파싱
+# ---------------------------------------------------------------------------
+
+class PlanDoc:
+    """
+    제품 brief 한 건을 파싱한 결과.
+
+    파싱 **실패와 중복을 기억한다** 는 것이 이 클래스의 요점이다. 노드를 dict 로
+    모으면 `### R1` 이 두 번 있을 때 **둘째가 조용히 사라지므로**, 읽은 순서를
+    `node_order` 에 그대로 남기고 중복을 따로 센다.
+    """
+
+    def __init__(self, path: Path, text: str):
+        """
+        문서 본문을 파싱한다. 파일을 읽지 않는다 — 본문을 받는다.
+
+        읽기와 파싱을 가른 이유는 테스트 때문이다. 결함을 **도출**해 판정하려면
+        디스크에 파일을 심지 않고 본문만 바꿀 수 있어야 한다.
+
+        Args:
+            path: 보고에 쓸 경로 (존재하지 않아도 된다)
+            text: 문서 본문
+        """
+        self.path = path
+        self.text = text
+        #: 판정은 **전부 이쪽**에서 한다. `text` 는 '내용이 있는가' 를 볼 때만 쓴다.
+        self.body = _blank_fences(text)
+        self.front = self._parse_front(text)
+        #: **분할은 한 번만 한다** (ADR-026 결정 15). 읽는 범위와 세는 범위가
+        #: 같은 출처에서 나오면 어긋날 자리가 없다 — 세 라운드의 차단이 전부
+        #: '문서 전체를 읽는 파서 vs 절 단위로 세는 검사' 였다.
+        self.segments = self._split(self.body)
+        self.sections, self.duplicate_sections = {}, []
+        for seg in self.segments:
+            if seg["num"] is None:
+                continue
+            if seg["num"] in self.sections:
+                self.duplicate_sections.append(seg["num"])
+            else:
+                self.sections[seg["num"]] = seg["title"]
+
+        # 읽은 순서를 보존한다 — 중복을 세려면 접기 전의 목록이 필요하다.
+        # **조각마다** 읽고, 각 노드가 어느 조각에서 나왔는지 함께 들고 다닌다.
+        self.node_order = [(f"{kind}{num}", kind, title.strip(), seg)
+                           for seg in self.segments
+                           for kind, num, title in _NODE_RE.findall(seg["text"])]
+        self.nodes = {}
+        for node_id, kind, title, seg in self.node_order:
+            if node_id in self.nodes:
+                continue  # 중복은 PLAN-ID 가 보고한다 — 여기서 덮어쓰지 않는다
+            self.nodes[node_id] = {"kind": kind, "title": title,
+                                   "body": self._body_of(node_id), "seg": seg}
+
+        self.metric_rows, self.metrics = [], {}
+        for seg in self.segments:
+            order, found = self._parse_metrics(seg["text"])
+            for mid in order:
+                self.metric_rows.append((mid, seg))
+                self.metrics.setdefault(mid, found[mid])
+        self.metric_order = [mid for mid, _ in self.metric_rows]
+        #: 참조만 **문서 전체**다. 범위의 예외가 아니라 **다른 관계**다 —
+        #: 정의는 위치가, 인용은 관계가 정한다 (ADR-026 결정 2 보강).
+        self.refs = {f"{k}{n}" for k, n in _REF_RE.findall(self.body)}
+
+    @staticmethod
+    def _split(body: str) -> list:
+        """
+        본문을 `##` 줄 경계로 조각낸다. **번호 없는 `##` 도 경계다.**
+
+        조각마다 `num`(번호 절이면 정수, 아니면 None) · `title` · `text` 를 갖는다.
+        1절 앞의 텍스트는 `(전문)` 조각이다 — 규칙 없는 구역을 남기지 않으려고
+        그것도 조각으로 센다 (ADR-026 결정 16).
+        """
+        marks = [m.start() for m in re.finditer(r"^##[ \t]+.*$", body, re.MULTILINE)]
+        bounds = [0] + marks + [len(body)]
+        segments = []
+        for index in range(len(bounds) - 1):
+            chunk = body[bounds[index]:bounds[index + 1]]
+            if index == 0:
+                segments.append({"num": None, "title": "전문", "text": chunk})
+                continue
+            head = chunk.splitlines()[0]
+            rest = chunk.split("\n", 1)[1] if "\n" in chunk else ""
+            numbered = re.match(r"^##[ \t]+(\d+)\.[ \t]*(.+?)[ \t]*$", head)
+            if numbered:
+                segments.append({"num": int(numbered.group(1)),
+                                 "title": numbered.group(2), "text": rest})
+            else:
+                segments.append({"num": None,
+                                 "title": head.lstrip("# ").strip(), "text": rest})
+        return segments
+
+    @property
+    def status(self) -> str | None:
+        """frontmatter 의 `status`. 읽지 못했으면 None (기본값으로 때우지 않는다)."""
+        value = self.front.get("status")
+        return value if value in _STATUSES else None
+
+    @property
+    def rel(self) -> str:
+        """하네스 루트 기준 상대 경로 (보고용)."""
+        try:
+            return str(self.path.relative_to(_HARNESS_ROOT))
+        except ValueError:
+            return str(self.path)
+
+    @property
+    def duplicate_ids(self) -> list:
+        """두 번 이상 선언된 노드·지표 ID."""
+        counts = Counter([nid for nid, _, _, _ in self.node_order] + self.metric_order)
+        return sorted(nid for nid, count in counts.items() if count > 1)
+
+    def nodes_of(self, kind: str) -> dict:
+        """주어진 접두의 노드만 돌려준다."""
+        return {k: v for k, v in self.nodes.items() if v["kind"] == kind}
+
+    def section_text(self, num: int) -> str:
+        """
+        `## <num>. …` 절의 본문. 절이 없으면 빈 문자열.
+
+        **번호 없는 `##` 에서도 끝난다.** 번호 절에서만 끊으면 마지막 절(6절)이
+        그 뒤의 `## 부록`·`## 변경 이력` 을 통째로 삼켜, 거기 있는 `###` 가
+        6절의 가정 항목으로 오독된다 (F044 재리뷰 관찰).
+        """
+        for seg in self.segments:
+            if seg["num"] == num:
+                return seg["text"]
+        return ""
+
+    @staticmethod
+    def _parse_front(text: str) -> dict:
+        """YAML frontmatter 를 key: value 로 얕게 읽는다 (중첩 없음 — 의도)."""
+        if not text.startswith("---"):
+            return {}
+        end = text.find("\n---", 3)
+        if end == -1:
+            return {}
+        out = {}
+        for line in text[3:end].splitlines():
+            if ":" in line:
+                key, _, value = line.partition(":")
+                out[key.strip()] = value.strip()
+        return out
+
+    def _body_of(self, node_id: str) -> str:
+        """`### <id> —` 헤딩 다음부터 다음 헤딩 전까지."""
+        found = re.search(rf"^###\s+{node_id}\s+—.*?$(.*?)(?=^#{{2,3}}\s|\Z)",
+                          self.body, re.MULTILINE | re.DOTALL)
+        return found.group(1) if found else ""
+
+    @staticmethod
+    def _parse_metrics(text: str):
+        """
+        성공지표 표를 읽는다. (읽은 순서, ID→칸 매핑) 을 돌려준다.
+
+        열 수가 다르면 `malformed` 로 표시해 둔다 — 조용히 건너뛰면 그 행은
+        아무도 보지 않게 된다.
+        """
+        order, out = [], {}
+        for mid, rest in _METRIC_ROW_RE.findall(text):
+            order.append(mid)
+            if mid in out:
+                continue  # 중복은 PLAN-ID 소관
+            cells = [c.strip() for c in rest.split("|")]
+            while cells and cells[-1] == "":
+                cells.pop()
+            if len(cells) != len(_METRIC_COLUMNS):
+                out[mid] = {"malformed": True, "cells": cells}
+                continue
+            out[mid] = dict({"malformed": False}, **dict(zip(
+                ("name", "baseline", "target", "instrument", "deadline"), cells)))
+        return order, out
+
+
+def _unit_of(cell: str) -> str:
+    """
+    값 셀에서 단위를 추출한다 — 숫자와 비교 어휘를 걷어낸 나머지.
+
+    "23%" → "%",  "12% 이하" → "%",  "200ms" → "ms",  "12" → "".
+    단위가 *옳은지* 는 모른다. 현재값과 목표값이 **같은 단위인지** 만 본다.
+    """
+    stripped = _QUALIFIER_RE.sub("", _NUM_RE.sub("", cell))
+    return re.sub(r"\s+", "", stripped)
+
+
+# ---------------------------------------------------------------------------
+# PLAN-PARSE — 모름을 0 으로 읽지 않는다 (fail-closed)
+# ---------------------------------------------------------------------------
+
+#: 노드처럼 **보이는** 헤딩 — 머리 토큰이 **아는 접두**+숫자. `### MVP`·`### 메모` 는
+#: 물론 `### Q1 2027`(로드맵)·`### V2 초안`(버전)도 안 걸린다. 접두는 `_NODE_KINDS` 에서
+#: 도출한다 — 아는 종류가 늘면 여기가 **따라 넓어진다**.
+#:
+#: 전 판은 `[A-Z]` 였고, 그래서 기획 문서에 흔한 분기·버전 소제목이 전부 BLOCK 이었다
+#: (F044 4차 리뷰 SHOULD-3). 좁혀도 구멍이 아닌 이유: 이 식이 막는 것은 **제 절 밖에
+#: 쓴 노드**이고, 노드는 정의상 아는 접두만 쓴다. 모르는 접두로 쓴 것은 노드가 아니라
+#: 그냥 소제목이고, 혹시 노드로 **읽혔다면** `PLAN-ID` 가 "모르는 접두" 로 따로 막는다.
+#: 형태는 여전히 열거하지 않는다 — 들여쓰기·`###R4`·`#### A1`·굵게가 전부 걸린다.
+_NODE_LIKE_RE = re.compile(
+    r"^[ \t]*#{3,}[ \t]*\**[ \t]*([" + "".join(sorted(_NODE_KINDS)) + r"])(\d+)\b")
+_HEADING_RE = re.compile(r"^[ \t]*#{3,}")
+#: 지표 행처럼 보이는 것 — 첫 칸이 `M` **바로 뒤 숫자**. `| MAU7 |`·`| V2 |` 는 안 걸리고
+#: `| M3x |`(ID 오타)는 걸린다.
+#:
+#: 남는 거짓 양성을 숨기지 않는다: `| M2M |` 같은 용어 행은 여전히 걸린다. 더 좁히면
+#: (`M\d+` 뒤에 비단어 문자 요구) `M3x` 를 놓쳐 **잡아야 할 오타**가 빠지므로, 이쪽을
+#: 택했다. 용어 표는 4절 밖에 두고 ID 칸을 `M<숫자>` 로 시작하지 않게 쓴다.
+_METRIC_LIKE_RE = re.compile(r"^[ \t]*\|[ \t]*\**[ \t]*[Mm]\d")
+
+
+def _segment_label(seg: dict) -> str:
+    """조각을 사람이 읽는 이름으로. 번호 절이 아니면 제목을 쓴다."""
+    return f"{seg['num']}절" if seg["num"] is not None else f"'{seg['title']}' 구역"
+
+
+def _table_data_lines(lines: list) -> list:
+    """표의 데이터 행. 구분선과 **그 바로 윗줄**(헤더)을 뺀다 — 표가 둘이어도 맞는다."""
+    skip = set()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("|") and set(stripped) <= set("|-: "):
+            skip.add(index)
+            if index and lines[index - 1].strip().startswith("|"):
+                skip.add(index - 1)
+    return [l for i, l in enumerate(lines) if i not in skip and l.strip().startswith("|")]
+
+
+def _unread_regions(doc: PlanDoc) -> list:
+    """
+    **모든 조각에 규칙이 있다.** 규칙 없는 구역을 남기지 않는다 (ADR-026 결정 16).
+
+    세 라운드의 차단은 전부 '규칙이 없는 구역' 으로 들어가는 문이었다 — 4절 안의
+    번호 없는 `##` · 3절 안의 `## 메모` · 그리고 애초에 규칙이 없던 2·4·5절 ·
+    전문 · 부록. 문을 하나씩 닫는 대신 **구역마다 규칙을 둔다.**
+
+    | 조각 | 규칙 |
+    |---|---|
+    | 노드를 담는 절 | `###` 이상 헤딩 **전수**가 노드여야 한다 |
+    | 그 밖의 모든 조각 | 노드처럼 **보이는데** 안 읽힌 헤딩 + 노드로 **읽힌 것**(제 절 밖) |
+    """
+    out = []
+    for seg in doc.segments:
+        kinds = _SECTION_KINDS.get(seg["num"]) if seg["num"] is not None else None
+        lines = seg["text"].splitlines()
+        read = [n for n in doc.node_order if n[3] is seg]
+        where = _segment_label(seg)
+
+        if kinds:
+            seen = [l for l in lines if _HEADING_RE.match(l)]
+            if len(seen) > len(read):
+                out.append((where, "미판독", len(seen) - len(read), sorted(kinds),
+                            [l.strip() for l in seen if not _NODE_RE.match(l)][:3]))
+            continue
+
+        looks = [l for l in lines if _NODE_LIKE_RE.match(l)]
+        if len(looks) > len(read):
+            out.append((where, "미판독", len(looks) - len(read), [],
+                        [l.strip() for l in looks if not _NODE_RE.match(l)][:3]))
+        for node_id, kind, _title, _seg in read:
+            home = _NODE_KINDS.get(kind, ("", "?"))[1]
+            out.append((where, "절밖", node_id, [kind], [f"{home}절"]))
+    return out
+
+
+def _unread_metric_regions(doc: PlanDoc) -> list:
+    """지표 행도 **같은 분할**에서 센다 — 4절은 전수, 그 밖은 '보이는데 안 읽힘' + '절 밖'."""
+    out = []
+    for seg in doc.segments:
+        lines = seg["text"].splitlines()
+        read = [m for m, s in doc.metric_rows if s is seg]
+        where = _segment_label(seg)
+        if seg["num"] == 4:
+            data = _table_data_lines(lines)
+            if len(data) > len(read):
+                out.append((where, "미판독", len(data) - len(read)))
+            continue
+        skipped = set(_table_data_lines(lines))
+        looks = [l for l in lines if _METRIC_LIKE_RE.match(l) and l in skipped]
+        if len(looks) > len(read):
+            out.append((where, "미판독", len(looks) - len(read)))
+        if read:
+            out.append((where, "절밖", len(read)))
+    return out
+
+
+def _metric_header(doc: PlanDoc) -> list | None:
+    """
+    4절 첫 표의 **열 이름**(ID 칸 뒤)을 돌려준다. 표가 없으면 None.
+
+    구분선 바로 윗줄이 헤더다. 칸을 위치로 읽으므로 이름이 어긋나면 값이
+    조용히 뒤바뀐다 — 읽어서 알 수 있는 사실이라 검사기가 본다.
+    """
+    lines = doc.section_text(4).splitlines()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("|") and set(stripped) <= set("|-: ") and index:
+            above = lines[index - 1].strip()
+            if not above.startswith("|"):
+                return None
+            cells = [c.strip() for c in above.strip("|").split("|")]
+            return cells[1:]
+    return None
+
+
+def _check_front(checker: str, doc: PlanDoc) -> list:
+    """
+    frontmatter 와 `status` 를 읽어냈는가.
+
+    모르는 값을 가장 느슨한 `draft` 로 때우지 않는다 — 모름을 허용으로 읽으면
+    엄격도가 조용히 내려가고 게이트가 꺼진다.
+    """
+    if not doc.front:
+        return [_issue(checker, BLOCK, doc.rel,
+                       "frontmatter 를 읽지 못했다 — status 를 모르면 어느 엄격도로 "
+                       "판정할지 정할 수 없다. 문서 첫 줄부터 `---` 블록을 둔다")]
+    if doc.status is None:
+        raw = doc.front.get("status", "(없음)")
+        return [_issue(checker, BLOCK, doc.rel,
+                       f"status 가 `{raw}` 다 — 아는 값은 {', '.join(_STATUSES)} 뿐이다. "
+                       "모르는 값을 가장 느슨한 draft 로 때우면 게이트가 조용히 꺼진다")]
+    return []
+
+
+def _check_partial_unread(checker: str, doc: PlanDoc) -> list:
+    """**일부만** 못 읽은 것과 **제 절 밖**에 있는 것을 보고한다 (ADR-026 결정 16)."""
+    out = []
+    for where, kind_of, info, kinds, samples in _unread_regions(doc):
+        if kind_of == "미판독":
+            example = f" (예: {' · '.join(samples)})" if samples else ""
+            scope = (f"이 절은 {'/'.join(kinds)} 를 담고 `###` 이상 헤딩은 노드 전용이다"
+                     if kinds else
+                     "노드처럼 보이는 헤딩인데 읽지 못했다")
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
+                              f"헤딩 {info}개를 항목으로 읽지 못했다{example} — {scope}. "
+                              "형식은 줄머리 `### R1 — 제목` 이고 대시는 em dash(—) 다"))
+        else:
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
+                              f"{info} 가 제 절 밖에 있다 — {kinds[0]} 노드는 "
+                              f"{samples[0]}에 있어야 한다. 절 밖의 항목은 그 절의 "
+                              "규칙을 받지 않아 조용히 빠진다"))
+
+    for where, _kind_of, count in _unread_metric_regions(doc):
+        if _kind_of == "미판독":
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
+                              f"표의 데이터 행 {count}개를 지표로 읽지 못했다 — 행은 "
+                              "줄머리 `|` 로 시작하고 ID 칸이 `M<숫자>` 여야 한다"))
+        else:
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
+                              f"지표 {count}개가 4절 밖에 있다 — 성공지표는 4절 표에만 "
+                              "둔다. 밖에 두면 4절의 전수 검사를 받지 않는다"))
+
+    for num in doc.duplicate_sections:
+        out.append(_issue(checker, BLOCK, doc.rel,
+                          f"{num}절이 두 번 선언됐다 — 어느 쪽이 그 절인지 정해지지 "
+                          "않고, 뒤엣것의 항목이 조용히 다른 조각으로 샌다"))
+
+    header = _metric_header(doc)
+    if header is not None and header != list(_METRIC_COLUMNS):
+        out.append(_issue(checker, BLOCK, f"{doc.rel} :: 4절",
+                          f"표의 열 이름이 {header} 다 — 기대는 "
+                          f"{list(_METRIC_COLUMNS)} 이고, 칸은 **위치로** 읽는다. "
+                          "순서를 바꾸면 현재값과 목표값이 조용히 뒤바뀐다"))
+    return out
+
+
+def check_parse(doc: PlanDoc) -> list:
+    """
+    문서를 **읽어내지 못한 것**을 검출한다.
+
+    다른 모든 검사기는 이 검사기가 통과한 뒤에야 의미가 있다. 여기서 BLOCK 이
+    나면 뒤의 PASS 들은 '깨끗하다' 가 아니라 '보지 못했다' 이기 때문이다.
+
+    **전부 못 읽은 것과 일부만 못 읽은 것을 함께 본다.** 앞만 보면 한 항목이
+    어긋났을 때 그 항목이 가리키던 것이 통째로 시야에서 사라진다.
+    """
+    checker = "PLAN-PARSE"
+    out = _check_front(checker, doc)
+
+    # 문서에 내용이 있는데 노드도 지표도 0 건이면 형식을 통째로 못 읽은 것이다
+    if doc.text.strip() and not doc.node_order and not doc.metric_order:
+        out.append(_issue(checker, BLOCK, doc.rel,
+                          "문서에 내용이 있는데 `### R1 — ` 노드도 `| M1 | … |` 지표도 "
+                          "0 건 읽었다 — 빈 문서가 아니라 **형식을 못 읽은 문서**다"))
+
+    # 절은 있는데 그 절이 담아야 할 항목을 0 건 읽은 경우
+    for kind, (label, section_num) in _NODE_KINDS.items():
+        if section_num not in doc.sections:
+            continue  # 절 자체의 부재는 PLAN-SEC 소관
+        if not doc.nodes_of(kind):
+            out.append(_issue(checker, BLOCK, doc.rel,
+                              f"{section_num}절({doc.sections[section_num]})이 있는데 "
+                              f"`### {kind}1 — 제목` 형식의 {label} 항목을 0 건 읽었다 — "
+                              f"{label}이 없는 것인지 형식이 다른 것인지 구별할 수 없다"))
+
+    if 4 in doc.sections and not doc.metric_order:
+        out.append(_issue(checker, BLOCK, doc.rel,
+                          "4절(성공지표)이 있는데 `| M1 | … |` 표 행을 0 건 읽었다 — "
+                          "지표가 없는 것인지 표 형식이 다른 것인지 구별할 수 없다"))
+
+    for mid in sorted(doc.metrics):
+        met = doc.metrics[mid]
+        if met["malformed"]:
+            out.append(_issue(checker, BLOCK, doc.rel,
+                              f"{mid} 행의 열이 {len(met['cells'])}개다 — "
+                              f"`| ID | {' | '.join(_METRIC_COLUMNS)} |` 형식이어야 "
+                              "각 칸을 판정할 수 있다. 어긋난 행은 건너뛰지 않고 막는다"))
+
+    out.extend(_check_partial_unread(checker, doc))
+
+    if not out:
+        out.append(_issue(checker, PASS, doc.rel, "구조를 전부 읽어냈다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-ID — 키 유일성 (문서가 원장이 된 대가)
+# ---------------------------------------------------------------------------
+
+def check_id(doc: PlanDoc) -> list:
+    """
+    ID 가 유일한가.
+
+    JSON 원장이라면 파서가 구조적으로 막아 줬을 것을, 마크다운이 SSOT 가 된
+    이상 검사기가 떠안는다. 중복을 집합으로 접으면 **둘째 선언이 조용히 사라진다**
+    — 그리고 사라진 쪽이 가리키던 지표·범위는 아무도 보지 않게 된다.
+    """
+    checker = "PLAN-ID"
+    out = []
+    for node_id in doc.duplicate_ids:
+        out.append(_issue(checker, BLOCK, f"{doc.rel} :: {node_id}",
+                          f"같은 ID 가 두 번 이상 선언됐다 — 참조 `[{node_id}]` 가 어느 쪽을 "
+                          "가리키는지 정해지지 않고, 접으면 둘째가 조용히 사라진다"))
+
+    for node_id, _, title, _seg in doc.node_order:
+        if not title:
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {node_id}",
+                              f"제목이 비었다 — `### {node_id} — 제목` 형식으로 둔다"))
+
+    # 모르는 접두는 **BLOCK** 이다. 처음엔 CONCERN 이었는데, 모르는 어휘를 조용히
+    # 지나치는 것은 fail-closed 의 반대다 — 오타이거나 선언되지 않은 개념이고,
+    # 어느 쪽이든 그 항목은 아무 검사기도 보지 않는 채로 문서에 남는다.
+    unknown = {k for _, k, _, _ in doc.node_order} - set(_NODE_KINDS)
+    for kind in sorted(unknown):
+        out.append(_issue(checker, BLOCK, doc.rel,
+                          f"`### {kind}1 — ` 처럼 모르는 접두를 썼다 — "
+                          f"아는 접두는 {', '.join(sorted(_NODE_KINDS))} 와 지표 M 뿐이다. "
+                          "모르는 어휘를 지나치면 그 항목은 아무도 보지 않는다"))
+
+    if not any(r["label"] == BLOCK for r in out):
+        out.append(_issue(checker, PASS, doc.rel,
+                          f"ID {len(doc.node_order) + len(doc.metric_order)}건이 전부 유일하다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-SEC — 필수 절 존재 + 비어 있지 않음
+# ---------------------------------------------------------------------------
+
+def check_sec(doc: PlanDoc) -> list:
+    """
+    필수 절이 **있고 비어 있지 않은가**.
+
+    존재만 묻는 판정은 `code-review.md` 가 고발한 "존재·통과는 시작일 뿐이다" 의
+    기획 판이다 — 빈 절과 플레이스홀더가 통과한다. 그래서 내용 유무까지 본다.
+    """
+    checker = "PLAN-SEC"
+    out = []
+    for num, title in _REQUIRED_SECTIONS:
+        if num not in doc.sections:
+            out.append(_issue(checker, BLOCK, doc.rel,
+                              f"{num}절 '{title}' 이 없다 — `## {num}. {title}` 형식으로 둔다"))
+            continue
+        if doc.sections[num] != title:
+            out.append(_issue(checker, INFO, doc.rel,
+                              f"{num}절 제목이 '{doc.sections[num]}' 다 (표준은 '{title}')"))
+        body = doc.section_text(num).strip()
+        if not body:
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {num}절",
+                              f"'{doc.sections[num]}' 절이 비었다 — 절 제목만 있고 내용이 "
+                              "없으면 '썼다' 와 '쓸 자리를 잡았다' 가 구별되지 않는다"))
+        elif re.fullmatch(r"[\s\-*·]*(TBD|TODO|작성\s*예정|미정)[\s.\-*·]*", body, re.IGNORECASE):
+            out.append(_issue(checker, CONCERN, f"{doc.rel} :: {num}절",
+                              f"'{body.strip()}' 만 적혀 있다 — 플레이스홀더는 내용이 아니다"))
+
+    if not any(r["label"] == BLOCK for r in out):
+        out.append(_issue(checker, PASS, doc.rel, "필수 절이 전부 있고 비어 있지 않다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-MET — 지표가 수치·단위·측정수단·기한을 갖는가
+# ---------------------------------------------------------------------------
+
+def _check_metric_values(checker: str, where: str, met: dict,
+                         strict: bool, status: str | None) -> list:
+    """
+    지표의 현재값·목표값·단위를 판정한다.
+
+    `미측정` 은 draft 에서 INFO, review 에서 CONCERN, agreed 에서 BLOCK —
+    기준선 없이 개선을 주장할 수 없기 때문이다 (rubric P1 '관측된 지표').
+    단위는 **같은지만** 본다. 단위가 옳은지는 읽어서 알 수 없다.
+    """
+    out = []
+    baseline, target = met["baseline"], met["target"]
+
+    if baseline == "미측정":
+        label = BLOCK if strict else (CONCERN if status == "review" else INFO)
+        out.append(_issue(checker, label, where,
+                          "현재값이 `미측정` 이다 — 기준선 없이 목표값만 두면 개선했는지 "
+                          "판정할 수 없다. 측정하거나, 측정 자체를 가정(A)으로 올린다"))
+    elif not _NUM_RE.search(baseline):
+        out.append(_issue(checker, BLOCK, where,
+                          f"현재값 '{baseline}' 에 수치가 없다 — 수치이거나 `미측정` 이어야 한다"))
+
+    if not _NUM_RE.search(target):
+        out.append(_issue(checker, BLOCK, where,
+                          f"목표값 '{target}' 에 수치가 없다 — 판정 가능한 수치를 적는다"))
+
+    if baseline != "미측정" and _NUM_RE.search(baseline) and _NUM_RE.search(target):
+        base_unit, target_unit = _unit_of(baseline), _unit_of(target)
+        if base_unit != target_unit:
+            out.append(_issue(checker, BLOCK, where,
+                              f"현재값의 단위 '{base_unit or '(없음)'}' 와 목표값의 단위 "
+                              f"'{target_unit or '(없음)'}' 가 다르다 — 같은 척도가 "
+                              "아니면 비교가 성립하지 않는다"))
+        elif not target_unit:
+            out.append(_issue(checker, CONCERN, where,
+                              f"단위가 없다 — '{baseline} → {target}' 이 무엇의 수치인지 "
+                              "문서만 읽고는 알 수 없다 (%, ms, 건/주 등)"))
+    return out
+
+
+def check_met(doc: PlanDoc) -> list:
+    """
+    성공지표의 **형식**을 본다. 목표가 옳은지, 수단이 정말 그것을 재는지는 보지 않는다.
+
+    현재값은 숫자이거나 명시적 `미측정` 이어야 한다. `미측정` 은 draft 에서 INFO,
+    review 에서 CONCERN, agreed 에서 BLOCK — 기준선 없이 개선을 주장할 수 없기
+    때문이다 (rubric P1 '관측된 지표').
+    """
+    checker = "PLAN-MET"
+    out = []
+    strict = doc.status == "agreed"
+
+    for mid in sorted(doc.metrics):
+        met = doc.metrics[mid]
+        if met["malformed"]:
+            continue  # PLAN-PARSE 가 이미 막았다
+
+        where = f"{doc.rel} :: {mid}"
+        out.extend(_check_metric_values(checker, where, met, strict, doc.status))
+
+        if not met["instrument"]:
+            out.append(_issue(checker, BLOCK, where,
+                              "측정수단이 비었다 — 누가·무엇으로 재는지 없으면 기한이 와도 "
+                              "충족 여부를 아무도 확인하지 못한다"))
+        elif _VAGUE_RE.search(met["instrument"]):
+            out.append(_issue(checker, CONCERN, where,
+                              f"측정수단 '{met['instrument']}' 이 서술이지 수단이 아니다 — "
+                              "도구·쿼리·대시보드 이름처럼 **지목할 수 있는 것**을 적는다"))
+
+        if not _DATE_RE.match(met["deadline"]):
+            out.append(_issue(checker, BLOCK, where,
+                              f"기한 '{met['deadline']}' 이 `YYYY-MM-DD` 가 아니다 — "
+                              "'분기 내' 같은 서술은 언제 판정할지를 정하지 못한다"))
+
+    if doc.metrics and not any(r["label"] == BLOCK for r in out):
+        out.append(_issue(checker, PASS, doc.rel, "지표가 전부 수치·단위·측정수단·기한을 갖췄다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-TRACE — 추적성
+# ---------------------------------------------------------------------------
+
+def check_trace(doc: PlanDoc) -> list:
+    """
+    요구사항↔문제↔지표의 연결과 참조 해소를 본다.
+
+    끊긴 연결 셋을 각각 다르게 다룬다: 지표에 안 닿은 요구사항은 **왜 하는지 모르는
+    일**이고, 요구사항이 안 가리키는 지표는 **아무도 책임지지 않는 숫자**이며,
+    해소되지 않는 참조는 **문서가 자기 자신과 어긋난 것**이다.
+    """
+    checker = "PLAN-TRACE"
+    out = []
+    known = set(doc.nodes) | set(doc.metrics)
+
+    for ref in sorted(doc.refs - known):
+        out.append(_issue(checker, BLOCK, doc.rel,
+                          f"[{ref}] 를 가리키는데 그런 항목이 없다 — 항목을 지우거나 "
+                          "번호를 바꾸고 참조를 안 고친 자리다"))
+
+    referenced_metrics = set()
+    for rid, node in sorted(doc.nodes_of("R").items()):
+        body_refs = {f"{k}{n}" for k, n in _REF_RE.findall(node["body"])}
+        referenced_metrics |= body_refs
+        if not (body_refs & set(doc.metrics)):
+            out.append(_issue(checker, BLOCK, f"{doc.rel} :: {rid}",
+                              "어떤 성공지표도 가리키지 않는다 — 무엇이 좋아지는지 적히지 "
+                              "않은 요구사항은 완료를 판정할 수 없다"))
+        if not (body_refs & set(doc.nodes_of("P"))):
+            out.append(_issue(checker, CONCERN, f"{doc.rel} :: {rid}",
+                              "어떤 문제도 가리키지 않는다 — 해결책이 문제 없이 먼저 선 "
+                              "자리일 수 있다"))
+
+    for mid in sorted(set(doc.metrics) - referenced_metrics):
+        out.append(_issue(checker, BLOCK, f"{doc.rel} :: {mid}",
+                          "어떤 요구사항도 이 지표를 가리키지 않는다 — 움직일 수단이 없는 "
+                          "숫자는 목표가 아니라 바람이다"))
+
+    if not any(r["label"] == BLOCK for r in out):
+        out.append(_issue(checker, PASS, doc.rel, "요구사항·문제·지표가 서로 닿는다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-SCOPE — 범위
+# ---------------------------------------------------------------------------
+
+def _scope_bucket(scope_text: str, heading: str) -> set:
+    """
+    한 버킷에 **귀속된** 요구사항. 항목 **머리**의 참조만 센다.
+
+    절 전체의 참조를 긁으면 사유 안의 *인용*이 귀속으로 오독된다 —
+    "[R1] 과 기한이 맞지 않는다" 라고 적은 비범위 항목이 R1 을 비범위로
+    귀속시켜 버린다. 귀속은 위치가 정하고, 그 밖의 참조는 인용이다.
+    """
+    found = re.search(rf"^###\s*{heading}.*?$(.*?)(?=^###\s|\Z)",
+                      scope_text, re.MULTILINE | re.DOTALL)
+    if not found:
+        return set()
+    return {f"{k}{n}" for k, n in _BULLET_REF_RE.findall(found.group(1))}
+
+
+def check_scope(doc: PlanDoc) -> list:
+    """
+    MVP 와 비범위가 겹치지 않는가, 모든 요구사항이 둘 중 하나에 귀속되는가.
+
+    범위 항목은 **ID 참조로** 쓴다 — 산문 bullet 로 쓰면 귀속 판정이 자연어
+    판단이 되고, 그것은 rubric R1 이 열거형 결함으로 지목한 형태다 (ADR-026 결정 4).
+    귀속되지 않은 요구사항은 '이번에 하는지 모르는 일' 이지 '범위 밖' 이 아니다.
+    """
+    checker = "PLAN-SCOPE"
+    out = []
+    scope_text = doc.section_text(5)
+    if not scope_text.strip():
+        return [_issue(checker, INFO, doc.rel, "5절(범위)을 읽지 못해 건너뛴다 — PLAN-SEC 소관")]
+
+    mvp, out_of = _scope_bucket(scope_text, "MVP"), _scope_bucket(scope_text, "비범위")
+
+    for rid in sorted(mvp & out_of):
+        out.append(_issue(checker, BLOCK, f"{doc.rel} :: {rid}",
+                          "MVP 와 비범위 양쪽에 있다 — 이번에 하는지 안 하는지가 문서 "
+                          "안에서 갈렸다"))
+
+    requirements = set(doc.nodes_of("R"))
+    for rid in sorted(requirements - mvp - out_of):
+        out.append(_issue(checker, BLOCK, f"{doc.rel} :: {rid}",
+                          "MVP 에도 비범위에도 없다 — 범위를 **구하지 못한 것**이지 "
+                          "'범위 밖' 이 아니다. 어느 쪽인지 적는다"))
+
+    if requirements and not mvp:
+        out.append(_issue(checker, BLOCK, doc.rel,
+                          "MVP 절에서 요구사항 참조를 0 건 읽었다 — 범위 항목은 `[R1] 설명` "
+                          "처럼 요구사항을 가리켜야 무엇을 하는지 정해진다"))
+
+    if not any(r["label"] == BLOCK for r in out):
+        out.append(_issue(checker, PASS, doc.rel, "모든 요구사항이 범위 안팎 한쪽에 귀속된다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-ASSUME — 미해결 가정
+# ---------------------------------------------------------------------------
+
+def check_assume(doc: PlanDoc) -> list:
+    """
+    가정이 '미해결' 인 채로 status 가 올라갔는가.
+
+    `agreed` 는 이해관계자가 합의했다는 선언이다. 미해결 가정 위에서 한 합의는
+    합의가 아니라 **미룬 것**이므로 agreed 에서만 BLOCK 이다.
+    """
+    checker = "PLAN-ASSUME"
+    out = []
+    for aid, node in sorted(doc.nodes_of("A").items()):
+        where = f"{doc.rel} :: {aid}"
+        found = re.search(r"상태\s*:\s*(.+)", node["body"])
+        if not found:
+            out.append(_issue(checker, BLOCK, where,
+                              "`상태:` 줄이 없다 — 해소됐는지 아닌지를 읽을 수 없다. "
+                              "`상태: 미해결` 또는 `상태: 해소(근거: …)`"))
+            continue
+        state = found.group(1).strip()
+        if state.startswith("해소"):
+            if "근거" not in state:
+                out.append(_issue(checker, BLOCK, where,
+                                  "'해소' 인데 근거가 없다 — 무엇을 보고 해소했는지 적지 "
+                                  "않으면 해소했다는 주장만 남는다 (`해소(근거: …)`)"))
+        elif state.startswith("미해결"):
+            if doc.status == "agreed":
+                out.append(_issue(checker, BLOCK, where,
+                                  "미해결 가정이 남은 채 status 가 `agreed` 다 — 미해결 "
+                                  "위에서 한 합의는 합의가 아니라 미룬 것이다"))
+            else:
+                out.append(_issue(checker, CONCERN, where,
+                                  "미해결 가정 — agreed 로 올리기 전에 해소하거나 "
+                                  "리스크로 옮긴다"))
+        else:
+            out.append(_issue(checker, BLOCK, where,
+                              f"상태가 '{state}' 다 — 아는 값은 '미해결' 과 "
+                              "'해소(근거: …)' 뿐이다"))
+
+    if doc.nodes_of("A") and not any(r["label"] == BLOCK for r in out):
+        out.append(_issue(checker, PASS, doc.rel, "가정의 상태가 전부 읽히고 해소에 근거가 있다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# PLAN-VAGUE — 모호 서술
+# ---------------------------------------------------------------------------
+
+def check_vague(doc: PlanDoc) -> list:
+    """가치 가설·요구사항에 측정 불가능한 서술이 쓰였는가. 전부 CONCERN (문체 판정은 판정자 몫)."""
+    checker = "PLAN-VAGUE"
+    out = []
+    targets = [("2절(가치 가설)", doc.section_text(2))]
+    targets += [(rid, node["title"] + "\n" + node["body"])
+                for rid, node in sorted(doc.nodes_of("R").items())]
+
+    for where, text in targets:
+        for found in _VAGUE_RE.finditer(text):
+            out.append(_issue(checker, CONCERN, f"{doc.rel} :: {where}",
+                              f"'{found.group(0)}' — 측정할 수 없는 서술이다. "
+                              "지표(M)로 바꾸거나, 지표를 가리키게 한다"))
+    if not out:
+        out.append(_issue(checker, PASS, doc.rel, "측정 불가능한 서술이 없다"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 실행
+# ---------------------------------------------------------------------------
+
+#: 검사기 등록 — 커맨드·테스트·rubric·문서가 **이 하나에서** 목록을 도출한다.
+#: 손으로 적은 사본을 어디에도 두지 않는다 (아홉 번째 공회전 형태 회피).
+CHECKERS = {
+    "PLAN-PARSE": check_parse,
+    "PLAN-ID": check_id,
+    "PLAN-SEC": check_sec,
+    "PLAN-MET": check_met,
+    "PLAN-TRACE": check_trace,
+    "PLAN-SCOPE": check_scope,
+    "PLAN-ASSUME": check_assume,
+    "PLAN-VAGUE": check_vague,
+}
+
+_ORDER = {BLOCK: 0, CONCERN: 1, INFO: 2, PASS: 3}
+
+
+def run_checks(doc: PlanDoc, only: list | None = None) -> list:
+    """주어진 문서에 검사기를 돌린다. `only` 가 있으면 그것만."""
+    results = []
+    for name in (only or list(CHECKERS)):
+        results.extend(CHECKERS[name](doc))
+    return results
+
+
+def load_doc(path: Path) -> PlanDoc:
+    """문서 하나를 읽어 파싱한다."""
+    return PlanDoc(path, path.read_text(encoding="utf-8"))
+
+
+def _targets(arg: str | None) -> list:
+    """검사 대상 문서 목록을 정한다."""
+    if arg:
+        path = Path(arg)
+        return [(path if path.is_absolute() else Path.cwd() / path).resolve()]
+    if not _PRODUCT_DIR.is_dir():
+        return []
+    return sorted(p for p in _PRODUCT_DIR.glob("*.md") if p.name != "README.md")
+
+
+def _scope_line(docs: list) -> str:
+    """
+    무엇을 보았는지 **먼저** 찍는다.
+
+    "BLOCK 0" 이 '깨끗하다' 인지 '아무것도 안 봤다' 인지를 독자가 구별할 수 있어야
+    한다 — 범위를 적지 않은 초록은 둘을 똑같이 보이게 만든다 (ADR-026 결정 3).
+    """
+    kinds = Counter(kind for doc in docs for _, kind, _, _ in doc.node_order)
+    parts = [f"{kind}{kinds.get(kind, 0)}건" for kind in sorted(_NODE_KINDS)]
+    metrics = sum(len(doc.metric_order) for doc in docs)
+    return (f"범위: 문서 {len(docs)}건 · 노드 {' / '.join(parts)} · 지표 M{metrics}건")
+
+
+def _selected_checkers(raw: str | None):
+    """`--only` 를 해석한다. 모르는 이름이면 `None` — 조용히 무시하지 않는다."""
+    if not raw:
+        return list(CHECKERS)
+    names = [c.strip().upper() for c in raw.split(",")]
+    unknown = [c for c in names if c not in CHECKERS]
+    if unknown:
+        print(f"알 수 없는 검사기: {', '.join(unknown)}", file=sys.stderr)
+        print(f"아는 것: {', '.join(CHECKERS)}", file=sys.stderr)
+        return None
+    return names
+
+
+def cmd_check(args) -> int:
+    """검사를 실행하고 결과를 출력한다. `--strict` 면 BLOCK 1건에 exit 1."""
+    only = _selected_checkers(args.only)
+    if only is None:
+        return 2
+
+    paths = _targets(args.target)
+    if not paths:
+        # 대상 0 을 조용한 성공으로 읽지 않는다 (rubric P3).
+        where = args.target or f"{_PRODUCT_DIR}/*.md"
+        print(f"검사 대상 문서가 0 건이다 ({where}) — '깨끗하다' 가 아니라 '볼 것이 "
+              "없었다' 이므로 통과로 쓰지 않는다.\n부르는 쪽이 '기획 문서가 아직 "
+              "없다' 를 정상으로 다루려면, 부르기 전에 문서 존재를 확인한다 "
+              "(exit 2 를 0 으로 읽지 않는다)", file=sys.stderr)
+        return 2
+
+    unreadable = [p for p in paths if not p.is_file()]
+    if unreadable:
+        for path in unreadable:
+            print(f"읽을 수 없다: {path}", file=sys.stderr)
+        return 2
+
+    docs = []
+    for path in paths:
+        try:
+            docs.append(load_doc(path))
+        except (OSError, UnicodeDecodeError) as exc:
+            # 읽다 실패한 것을 트레이스백으로 터뜨리지 않는다 — '판정하지 못했다'(2)이지
+            # 'BLOCK 이다'(1)가 아니다. 부르는 쪽이 둘을 구별해야 한다.
+            print(f"읽지 못했다: {path} — {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+
+    print(_scope_line(docs))
+
+    results = []
+    for doc in docs:
+        results.extend(run_checks(doc, only))
+
+    counts = {label: 0 for label in _ORDER}
+    for res in sorted(results, key=lambda r: (_ORDER[r["label"]], r["id"], r["target"])):
+        counts[res["label"]] += 1
+        if res["label"] != PASS or args.verbose:
+            print(f"{res['id']:<12} {res['label']:<8} {res['target']}\n"
+                  f"{'':<21}{res['message']}")
+
+    print("\n" + " / ".join(f"{counts[l]} {l}" for l in (BLOCK, CONCERN, INFO, PASS)))
+    return 1 if (args.strict and counts[BLOCK]) else 0
+
+
+def cmd_targets(_args) -> int:
+    """
+    검사 대상 문서를 한 줄씩 출력한다. 1건 이상이면 exit 0, 0건이면 exit 2.
+
+    **부르는 쪽이 '기획 문서가 있는가' 를 자기 glob 으로 판정하지 않게** 하려고
+    둔다. 첫 판에서 `handoff.md` 는 `*-brief.md` 를, `_targets()` 는 `*.md` 를
+    봐서 **두 경계가 갈렸다** — 검사기가 대상으로 보는 문서가 있는데 게이트가
+    안 불리는 창이 열렸다. 같은 사실에 glob 을 둘 두지 않는다.
+    """
+    paths = _targets(None)
+    for path in paths:
+        print(path)
+    return 0 if paths else 2
+
+
+def cmd_sections(_args) -> int:
+    """필수 절 목록을 출력한다 — 템플릿·문서가 이 출력에서 도출하게 하기 위한 것."""
+    for num, title in _REQUIRED_SECTIONS:
+        print(f"## {num}. {title}")
+    return 0
+
+
+def cmd_checkers(_args) -> int:
+    """검사기 목록을 출력한다 — 수를 세지 않고 이름으로 가리키기 위한 것."""
+    for name, func in CHECKERS.items():
+        summary = (func.__doc__ or "").strip().splitlines()[0]
+        print(f"{name:<12} {summary}")
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """파서를 따로 만든다 — 문서가 인용한 명령을 **부수효과 없이** 검증할 수 있게."""
+    parser = argparse.ArgumentParser(
+        prog="plan_lint.py", description="기획 산출물(제품 brief) 정합성 검사")
+    subs = parser.add_subparsers(dest="command", required=True)
+
+    check = subs.add_parser("check", help="검사 실행")
+    check.add_argument("--target", help="특정 문서 경로 (미지정 시 docs/product/*.md)")
+    check.add_argument("--only", help=f"검사기 지정 (쉼표 구분): {', '.join(CHECKERS)}")
+    check.add_argument("--strict", action="store_true", help="BLOCK 1건이라도 있으면 exit 1")
+    check.add_argument("--verbose", action="store_true", help="PASS 도 출력")
+    check.set_defaults(func=cmd_check)
+
+    subs.add_parser("targets", help="검사 대상 문서 출력 (0건이면 exit 2)"
+                    ).set_defaults(func=cmd_targets)
+    subs.add_parser("sections", help="필수 절 목록 출력").set_defaults(func=cmd_sections)
+    subs.add_parser("checkers", help="검사기 목록 출력").set_defaults(func=cmd_checkers)
+
+    return parser
+
+
+def main() -> int:
+    """CLI 진입점."""
+    args = _build_parser().parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

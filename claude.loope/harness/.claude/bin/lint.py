@@ -1355,6 +1355,12 @@ _SCOPE_REQUIRED = {
     "docs/validation/": "검증 기록",
     "tests/": "테스트",
     "tests/e2e/": "Playwright E2E",
+    # 기획용 하네스 — 활성 3 변형에 실려 나가므로 사본이 넷이다 (ADR-026 결정 19).
+    # 등재하지 않으면 제외 규칙이 이 경로류를 통째로 지워도 조용하다.
+    "planning-harness/": "기획 하네스 루트 직속 (CLAUDE.md)",
+    "planning-harness/.claude/": "기획 하네스의 에이전트·커맨드·rubric·검사기",
+    "planning-harness/docs/": "기획 산출물 거처 (템플릿 README)",
+    "planning-harness/tests/": "기획 검사기의 3층 관측",
 }
 
 

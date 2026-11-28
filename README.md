@@ -40,6 +40,29 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 
 ---
 
+## 🧭 기획용 하네스가 함께 들어 있습니다 (활성 3 변형)
+
+`claude.loope` · `claude.vela.v0.1` · `localllm` 에는 `harness/planning-harness/` 가
+같이 들어 있습니다 — 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한
+**별개 하네스**입니다. 변형이 아니라 **다른 하네스**라서 산출물·원장·게이트·역할이
+전부 다릅니다 (문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst).
+
+```bash
+cd planning-harness && claude                       # 이 디렉토리에서 띄워야 잡힙니다
+python3 .claude/bin/plan_lint.py check --strict     # 결정론 게이트
+python3 -m unittest discover -s tests               # 검사기의 관측
+```
+
+- 설계: `harness/docs/design/F044-planning-harness.md`
+- 결정과 근거: `harness/docs/adr/ADR-026-planning-harness.md`
+- 안 써도 됩니다 — 개발 쪽 `/project:handoff` 게이트는 **기획 문서가 있을 때만**
+  조건부로 부릅니다 (`targets` 가 exit 2 면 건너뜁니다)
+
+> 세 변형의 사본은 메인 리포와 **내용이 같아야** 하고, `lint.py` 의 `LINT-CO` 가
+> 그것을 강제합니다 (ADR-026 결정 19).
+
+---
+
 ## 빠른 선택 가이드
 
 | 이런 상황이면 | 추천 변형 |

@@ -236,6 +236,28 @@ project-root/
     └── design/               # 상세 설계 문서 (FNNN-*.md)
 ```
 
+> ### 🧭 `planning-harness/` — 함께 실려 온 **기획용 하네스**
+>
+> 이 변형에는 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한 **별개 하네스**가
+> 같이 들어 있다. 개발용(`.claude/`)과 **산출물 · 원장 · 게이트 · 역할이 전부 다르다** —
+> 문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst.
+>
+> ```bash
+> cd planning-harness && claude          # 이 디렉토리에서 띄워야 그 하네스가 잡힌다
+> python3 .claude/bin/plan_lint.py check --strict
+> python3 -m unittest discover -s tests
+> ```
+>
+> 리포 루트에서 띄우면 개발 하네스가 잡힌다 — 커맨드·에이전트 발견 경로가
+> `$CLAUDE_PROJECT_DIR/.claude/` 라서다. **두 하네스를 한 세션에서 섞어 쓰지 않는다.**
+>
+> 기획이 끝나면 개발 쪽 `/project:product-cycle` 이 이어받는다. 자세한 것은
+> `planning-harness/CLAUDE.md` 와 [설계 문서](./docs/design/F044-planning-harness.md),
+> [ADR-026](./docs/adr/ADR-026-planning-harness.md).
+>
+> 안 쓸 거면 디렉토리째 두어도 **아무 일도 일어나지 않는다** — 개발 하네스의
+> `/project:handoff` 게이트가 기획 문서가 있을 때만 조건부로 부른다.
+
 ---
 
 ## 🔁 harness_template 동기화 정책
