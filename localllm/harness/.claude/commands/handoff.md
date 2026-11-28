@@ -12,15 +12,23 @@ npm test              # 테스트 통과 (프로젝트 CLAUDE.md의 실제 명�
 npm run lint          # 린트 통과
 python3 .claude/bin/lint.py check --strict   # 거버넌스 정합성 게이트 (BLOCK 있으면 exit 1)
 
-# 기획 산출물이 있으면 그쪽 게이트도 (ADR-026 결정 12 — planning-harness)
-# 조건을 **검사기에서 도출한다** — 여기서 glob 을 따로 쓰면 두 경계가 갈린다
-if ( cd planning-harness && python3 .claude/bin/plan_lint.py targets ) > /dev/null 2>&1; then
-  ( cd planning-harness && python3 .claude/bin/plan_lint.py check --strict )
-  PLAN_LINT_EXIT=$?
-  ( cd planning-harness && python3 -m unittest discover -s tests )   # 검사기 자신의 관측
+# 기획 하네스 게이트 (ADR-026 결정 12 — planning-harness)
+if [ -d planning-harness ]; then
+  # 검사기 **자신의 관측**은 문서 유무와 무관하게 돈다 — 검사기가 고장 나면 여기서 잡힌다
+  ( cd planning-harness && python3 -m unittest discover -s tests )
   PLAN_TEST_EXIT=$?
-  [ "$PLAN_LINT_EXIT" -eq 0 ] || echo "⚠️ plan_lint exit $PLAN_LINT_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다"
   [ "$PLAN_TEST_EXIT" -eq 0 ] || echo "⚠️ 기획 테스트 exit $PLAN_TEST_EXIT — 검사기의 판정이 관측되지 않는다"
+
+  # 대상 유무는 **검사기에게 묻는다**. 종료 코드를 세 갈래로 읽는다 —
+  # 0 이 아닌 것을 전부 '문서 없음' 으로 읽으면 고장이 건너뜀으로 둔갑한다
+  ( cd planning-harness && python3 .claude/bin/plan_lint.py targets ) > /dev/null 2>&1
+  case $? in
+    0) ( cd planning-harness && python3 .claude/bin/plan_lint.py check --strict )
+       PLAN_LINT_EXIT=$?
+       [ "$PLAN_LINT_EXIT" -eq 0 ] || echo "⚠️ plan_lint exit $PLAN_LINT_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다" ;;
+    2) : ;;   # 기획 문서가 아직 없다 — 정상
+    *) echo "⚠️ plan_lint targets 가 예상 밖 종료 — 검사기 자체가 고장 났을 수 있다. '문서 없음' 이 아니다" ;;
+  esac
 fi
 
 git status            # 커밋되지 않은 변경사항 확인
@@ -41,6 +49,12 @@ git status            # 커밋되지 않은 변경사항 확인
 > 보고 검사기는 `*.md` 를 봐서 **두 경계가 갈렸다** — 검사기가 대상으로 삼는
 > 문서가 있는데 게이트는 안 불리는 창이 열렸다 (F044 리뷰 MUST-2). 같은 사실에
 > glob 을 둘 두지 않는다.
+>
+> 종료 코드를 **세 갈래**로 읽는 이유: `if … targets; then` 으로 쓰면 0 이 아닌
+> 모든 종료가 '문서 없음' 이 된다. 그러면 **검사기를 망가뜨린 커밋이 곧 게이트를
+> 끈다** — 재리뷰가 import 한 줄을 깨뜨려 실측했고, 그때 블록은 아무 출력 없이
+> exit 0 이었다 (MUST-1). 같은 이유로 **테스트는 조건 밖**에 둔다. 조건 안에 두면
+> 검사기를 잡을 유일한 수단이 검사기의 건강에 달리게 된다.
 
 ### Step 2. 변경사항 커밋
 
