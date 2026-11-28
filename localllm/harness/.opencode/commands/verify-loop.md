@@ -8,7 +8,7 @@ description: "Loop 2 검증 루프 (claude.loope 전용)"
 LangChain "loop engineering" 의 **Loop 2(Verification Loop)** 를 하네스에 이식한 정형화 도구.
 "Agent runs → output scored against a rubric → retried with feedback" 를 상태로 추적한다.
 
-**claude.loope · localllm 변형 전용** (ADR-014 / ADR-017 loope 계보 승격). 다른 변형엔 verify_loop.py / rubrics 가 없어 미인식.
+**loop 오버레이 보유 7 변형 전용** — `claude.loope` · `localllm` · `localllm.aif` · `localllm.nem` · `claude.aif` · `claude.vela.v0.1` (+ 메인 하네스). (ADR-014 / ADR-017 loope 계보 승격 / ADR-020 aif / ADR-023 vela). 나머지 변형엔 `verify_loop.py` / rubrics 가 없어 미인식.
 
 > 하네스는 이미 Reviewer→NEEDS REVISION→재시도 + 3회 에스컬레이션 규칙을 갖고 있었으나,
 > **rubric 이 암묵적이고 재시도 상태가 코드화되지 않았다.** 이 도구가 그 둘을 명시적·유계로 만든다.
@@ -58,9 +58,15 @@ escalated  ← 예산 소진
 in-loop    ← 그 외
 ```
 
-요약 필드(`status`/`revision_count`/`gates_passed`/`gates_broken`)는 저장되지만 **신뢰되지
-않는다** — 매 읽기마다 이력에서 다시 계산하므로 상태 파일을 손으로 고쳐도 다음 `record` 가
-바로잡는다.
+요약 필드(`status`/`revision_count`/`budget_exhausted`/`gates_passed`/`gates_broken`)는
+저장되지만 **신뢰되지 않는다** — `verify_loop.py` 를 거쳐 읽을 때마다 이력에서 다시
+계산하므로 상태 파일을 손으로 고쳐도 다음 `record` 가 바로잡는다. (상태 파일을 직접
+`json.load` 하는 소비자는 저장값을 그대로 믿는다 — ADR-024 결정 9.)
+
+**`status` 는 표시용이다.** 동작을 바꾸는 코드는 `status` 를 비교하지 않고 차원 필드를
+읽는다 — 예산은 `budget_exhausted`, 게이트는 `gates_broken` (ADR-024 결정 8). 라벨은
+`failed` 를 `escalated` 보다 앞서 분류하므로, 라벨로 분기하면 예산이 소진돼도 마지막
+판정이 `fail` 인 루프에서 발화하지 않는다.
 
 ### 이력 → 상태 (각 행을 테스트가 실제로 실행해 대조한다)
 
@@ -72,6 +78,9 @@ in-loop    ← 그 외
 | `reviewer:pass` → `lint:fail` | `in-loop` | 위와 **같은 결론** — 순서 의존 없음 |
 | `lint:fail` → `lint:pass` → `reviewer:pass` | `passed` | 게이트는 그 grader 의 **마지막** verdict 만 본다 |
 | `reviewer:fail` | `failed` | judge 의 설계 거부 |
+| `reviewer:pass` → `qa:revision` | `in-loop` | 판정은 **마지막** judge 이벤트 — 뒤의 revision 이 앞의 pass 를 지운다 (Reviewer→QA 사슬의 기본 재오픈 경로) |
+| `reviewer:fail` → `reviewer:pass` | `passed` | 같은 이유로 **반대 방향**도 성립 — 거부가 영구 낙인이 아니다 |
+| `reviewer:revision` ×3 → `qa:fail` | `failed` | 설계 거부가 에스컬레이션보다 **먼저** — 예산이 소진돼도 판정이 `fail` 이면 REJECTED 다 |
 | `reviewer:fail` → `lint:pass` | `failed` | 게이트 통과가 판정을 지우지 않는다 |
 | `reviewer:revision` ×3 | `escalated` | 예산 소진 |
 | `test:revision` ×3 | `in-loop` | 결정론 재작업은 judge 예산을 쓰지 않는다 |
@@ -93,6 +102,9 @@ python3 .claude/bin/verify_loop.py record <F> --grader architect --verdict pass 
 - `revision`·`fail` 기록과 결정론 grader 는 에스컬레이션 중에도 막히지 않는다. 전부 "아직 안 됐다" 는
   증거이고, 증거 기록을 막은 것이 무인 드라이버를 세운 원인이었다.
 - `architect --verdict fail` 은 **설계 거부**(`failed`)다 — 설계자의 고유 권한.
+- 두 게이트(judge `pass` 거부 · `start --force` 거부)는 **상태 라벨이 아니라 `revision_count ≥ 임계`**
+  를 본다. 라벨을 보던 때는 judge `fail` 한 번이 예산 소진을 가려(`failed` 가 `escalated` 보다 앞서
+  분류된다) 두 게이트가 동시에 열렸다 — 6차 MUST-1 실측.
 
 ## rubric
 

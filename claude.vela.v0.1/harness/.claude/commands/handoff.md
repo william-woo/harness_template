@@ -13,12 +13,14 @@ npm run lint          # 린트 통과
 python3 .claude/bin/lint.py check --strict   # 거버넌스 정합성 게이트 (BLOCK 있으면 exit 1)
 
 # 기획 산출물이 있으면 그쪽 게이트도 (ADR-026 결정 12 — planning-harness)
-# '문서가 아직 없다'(건너뜀)와 '판정하지 못했다'(exit 2)를 **구별한다**
-if compgen -G "planning-harness/docs/product/*-brief.md" > /dev/null; then
+# 조건을 **검사기에서 도출한다** — 여기서 glob 을 따로 쓰면 두 경계가 갈린다
+if ( cd planning-harness && python3 .claude/bin/plan_lint.py targets ) > /dev/null 2>&1; then
   ( cd planning-harness && python3 .claude/bin/plan_lint.py check --strict )
-  PLAN_EXIT=$?
-  [ "$PLAN_EXIT" -eq 0 ] || echo "⚠️ 기획 게이트 exit $PLAN_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다"
+  PLAN_LINT_EXIT=$?
   ( cd planning-harness && python3 -m unittest discover -s tests )   # 검사기 자신의 관측
+  PLAN_TEST_EXIT=$?
+  [ "$PLAN_LINT_EXIT" -eq 0 ] || echo "⚠️ plan_lint exit $PLAN_LINT_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다"
+  [ "$PLAN_TEST_EXIT" -eq 0 ] || echo "⚠️ 기획 테스트 exit $PLAN_TEST_EXIT — 검사기의 판정이 관측되지 않는다"
 fi
 
 git status            # 커밋되지 않은 변경사항 확인
@@ -33,7 +35,12 @@ git status            # 커밋되지 않은 변경사항 확인
 > 않을 때**가 있고, handoff 가 그 구간을 지나는 유일한 공통 경로다 — 문서에 "부르세요"
 > 라고 적는 것은 배선이 아니다 (`regenerate-index` 는 네 문서에 인용돼 있고 호출은
 > 0건이며 그래서 `docs/index.md` 가 6개월 낡았다). `planning-harness/` 가 없는
-> 다운스트림에서는 `compgen` 조건이 거짓이라 **아무 일도 일어나지 않는다**.
+> 다운스트림에서는 `cd` 가 실패해 조건이 거짓이라 **아무 일도 일어나지 않는다**.
+>
+> 조건을 `plan_lint.py targets` 로 **묻는** 이유: 첫 판은 여기서 `*-brief.md` 를
+> 보고 검사기는 `*.md` 를 봐서 **두 경계가 갈렸다** — 검사기가 대상으로 삼는
+> 문서가 있는데 게이트는 안 불리는 창이 열렸다 (F044 리뷰 MUST-2). 같은 사실에
+> glob 을 둘 두지 않는다.
 
 ### Step 2. 변경사항 커밋
 
