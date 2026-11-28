@@ -2262,6 +2262,24 @@ def _co_walk(root: Path, scope: str = "co"):
                 yield q         # `.pyc` 제외도 표가 한다 (`suffix` 행)
 
 
+def _co_roots() -> dict:
+    """
+    비교 대상 트리 — `{라벨: 루트}`. MAIN + 활성 변형(보관소·동결 제외).
+
+    `_co_collect` 안에 인라인이던 것을 함수로 뺐다. 같은 선정이 **다른 소비자**에게도
+    필요해졌기 때문이다 — `planning-harness` 의 배선 테스트가 handoff 사본 집합을
+    여기서 도출한다(ADR-026 결정 18). 복제했으면 그것이 네 번째 손 목록이 되고,
+    선정 규칙이 바뀔 때 조용히 갈린다.
+    """
+    roots = {"MAIN": _PROJECT_ROOT}
+    for d in sorted(_HT.iterdir()):
+        if d.name in _CO_NON_VARIANT_DIRS:
+            continue            # 보관소 — 뒤처져도 BLOCK 이 나지 않는 게 deprecated 의 뜻
+        if d.is_dir() and (d / "harness").is_dir() and d.name not in _CO_FROZEN:
+            roots[d.name] = d / "harness"
+    return roots
+
+
 def _co_collect() -> tuple:
     """{상대경로: {변형: 해시}}, 스캔한 트리 수, **읽지 못한 파일** 목록.
 
@@ -2271,12 +2289,7 @@ def _co_collect() -> tuple:
     "미분류 0건" 이 **범위 축소로 통과**해 버린다 (리뷰 MUST-2).
     """
     import hashlib
-    roots = {"MAIN": _PROJECT_ROOT}
-    for d in sorted(_HT.iterdir()):
-        if d.name in _CO_NON_VARIANT_DIRS:
-            continue            # 보관소 — 뒤처져도 BLOCK 이 나지 않는 게 deprecated 의 뜻
-        if d.is_dir() and (d / "harness").is_dir() and d.name not in _CO_FROZEN:
-            roots[d.name] = d / "harness"
+    roots = _co_roots()
     files: dict = {}
     unread: list = []
     untracked_roots: list = []
