@@ -2272,6 +2272,14 @@ def _co_roots() -> dict:
     선정 규칙이 바뀔 때 조용히 갈린다.
     """
     roots = {"MAIN": _PROJECT_ROOT}
+    if not _HT.is_dir():
+        # 템플릿 트리가 없는 배치 — 다운스트림은 하네스 **한 벌**만 가져간다.
+        # 전에는 `iterdir()` 가 FileNotFoundError 로 터졌고, 그 예외가
+        # `planning-harness` 배선 테스트를 error 로 죽였다 (F044 4차 SHOULD-2).
+        # 템플릿 부재는 고장이 아니라 **단독 배포**다 — 비교할 변형이 없을 뿐
+        # MAIN 은 그대로 있다. 비교 검사기는 사본이 하나면 할 일이 없고,
+        # 배선 소비자는 MAIN 한 벌을 그대로 검사한다.
+        return roots
     for d in sorted(_HT.iterdir()):
         if d.name in _CO_NON_VARIANT_DIRS:
             continue            # 보관소 — 뒤처져도 BLOCK 이 나지 않는 게 deprecated 의 뜻
