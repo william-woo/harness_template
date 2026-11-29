@@ -358,16 +358,39 @@ def _segment_label(seg: dict) -> str:
     return f"{seg['num']}절" if seg["num"] is not None else f"'{seg['title']}' 구역"
 
 
-def _table_data_lines(lines: list) -> list:
-    """표의 데이터 행. 구분선과 **그 바로 윗줄**(헤더)을 뺀다 — 표가 둘이어도 맞는다."""
-    skip = set()
+def _table_rows(lines: list) -> tuple:
+    """표의 `(데이터 행, **헤더 자리** 행)`. 구분선은 어느 쪽에도 넣지 않는다.
+
+    헤더 자리를 **따로** 돌려주는 이유 (F044 5차 MUST-2): 그 자리를 무조건 빼면
+    4절에 **둘째 표**를 두고 그 헤더 자리에 어긋난 지표 행을 적는 것으로 전수 검사를
+    통째로 피할 수 있다. `_metric_header` 는 첫 표만 보므로 둘째 표의 헤더 자리는
+    규칙 없는 구역이었다 — 결정 16 이 없애려던 바로 그 상태다.
+
+    **무엇이 진짜 헤더인지는 열 이름이 정하고, 그 판정은 호출자가 한다.**
+    """
+    seps, heads = set(), set()
     for index, line in enumerate(lines):
         stripped = line.strip()
         if stripped.startswith("|") and set(stripped) <= set("|-: "):
-            skip.add(index)
+            seps.add(index)
             if index and lines[index - 1].strip().startswith("|"):
-                skip.add(index - 1)
-    return [l for i, l in enumerate(lines) if i not in skip and l.strip().startswith("|")]
+                heads.add(index - 1)
+    data, header_like = [], []
+    for index, line in enumerate(lines):
+        if index in seps or not line.strip().startswith("|"):
+            continue
+        (header_like if index in heads else data).append(line)
+    return data, header_like
+
+
+def _is_metric_header(line: str) -> bool:
+    """이 행이 **기대한 열 이름**을 가진 지표 표 헤더인가 (ID 칸 뒤를 본다).
+
+    `_metric_header` 와 같은 자리를 같은 방식으로 읽는다 — 같은 사실에 술어가
+    둘이 되지 않게 한다.
+    """
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    return cells[1:] == list(_METRIC_COLUMNS)
 
 
 def _unread_regions(doc: PlanDoc) -> list:
@@ -398,8 +421,12 @@ def _unread_regions(doc: PlanDoc) -> list:
             continue
 
         looks = [l for l in lines if _NODE_LIKE_RE.match(l)]
-        if len(looks) > len(read):
-            out.append((where, "미판독", len(looks) - len(read), [],
+        # **두 항의 도메인을 맞춘다** (F044 5차 SHOULD-2). `looks` 는 아는 접두만
+        # 세는데 `read` 가 모든 접두를 세면, 모르는 접두의 정식 노드 하나가 하이픈
+        # 헤딩 하나를 **상쇄한다**. 접두를 좁히면서 들어온 회귀다.
+        read_like = [n for n in read if n[1] in _NODE_KINDS]
+        if len(looks) > len(read_like):
+            out.append((where, "미판독", len(looks) - len(read_like), [],
                         [l.strip() for l in looks if not _NODE_RE.match(l)][:3]))
         for node_id, kind, _title, _seg in read:
             home = _NODE_KINDS.get(kind, ("", "?"))[1]
@@ -414,13 +441,18 @@ def _unread_metric_regions(doc: PlanDoc) -> list:
         lines = seg["text"].splitlines()
         read = [m for m, s in doc.metric_rows if s is seg]
         where = _segment_label(seg)
+        data, header_like = _table_rows(lines)
         if seg["num"] == 4:
-            data = _table_data_lines(lines)
-            if len(data) > len(read):
-                out.append((where, "미판독", len(data) - len(read)))
+            # 헤더로 빼는 것은 **기대한 열 이름을 가진 행뿐**이다. 나머지 헤더 자리는
+            # 데이터 행으로 센다 — 둘째 표의 헤더 자리가 면죄부가 되지 않게 (MUST-2).
+            counted = data + [h for h in header_like if not _is_metric_header(h)]
+            if len(counted) > len(read):
+                out.append((where, "미판독", len(counted) - len(read)))
             continue
-        skipped = set(_table_data_lines(lines))
-        looks = [l for l in lines if _METRIC_LIKE_RE.match(l) and l in skipped]
+        # 4절 **밖**의 표에는 지킬 열 이름 계약이 없다. 그래서 '헤더처럼 생겼다' 가
+        # 면죄부가 될 수 없고, 헤더 자리 행도 '보인다' 판별에 넣는다 (MUST-2).
+        visible = set(data) | set(header_like)
+        looks = [l for l in lines if _METRIC_LIKE_RE.match(l) and l in visible]
         if len(looks) > len(read):
             out.append((where, "미판독", len(looks) - len(read)))
         if read:

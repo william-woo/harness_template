@@ -287,9 +287,11 @@ DEFECTS = [
     #   세는 델타(`if s is seg`)를 되돌려 문서 전체를 세게 하면, 아래 입력에서
     #   두 수가 서로를 상쇄해(4절 데이터 3행 vs 문서 전체 지표 3건) "지표로 읽지
     #   못했다" 가 **사라진다**. 그 자리에 "4절 밖에 있다" 는 남으므로 게이트의
-    #   exit 1 은 그대로다 — 종료 코드만 보면 구별되지 않는 결함이고, 그래서
-    #   기대를 **문구와 조각**으로 적는다. 라벨 변이(3층)는 어느 텍스트를 세는지를
-    #   원리적으로 못 보므로 이 델타의 관측은 2층이 진다 (ADR-026 결정 17).
+    #   exit 1 은 그대로다 — 종료 코드만 보면 구별되지 않는 결함이라 기대를
+    #   **문구**로 적는다(그 문구는 되돌렸을 때 문서 어디에서도 살아남지 못한다).
+    #   어느 **조각**에서 울렸는지는 `CheckerCoverageTest` 가 판정의 `target` 에서
+    #   따로 도출한다. 라벨 변이(3층)는 어느 텍스트를 세는지를 원리적으로 못 보므로
+    #   이 델타의 관측은 2층이 진다 (ADR-026 결정 17).
     ("상쇄_4절_안_미판독과_절_밖_정상_지표",
      lambda text: text
      .replace("| M2 | 재시도 후 미완료율",
@@ -299,6 +301,68 @@ DEFECTS = [
               "| M9 | 절 밖인데 형식은 올바른 지표 | 1% | 2% | 대시보드 X | 2027-01-01 |\n"
               "|---|---|---|---|---|---|\n\n## 3. 요구사항", 1),
      "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
+
+    # ↓ F044 5차 MUST-2 — **헤더 자리**의 어긋난 지표 행. 구분선 바로 윗줄을 무조건
+    #   빼던 탓에, 4절에 둘째 표를 두고 그 헤더 자리에 적으면 전수 검사를 통째로
+    #   피할 수 있었다 (`0 BLOCK`, exit 0). `_metric_header` 는 첫 표만 보므로
+    #   둘째 표의 헤더 자리는 **규칙 없는 구역**이었다.
+    ("헤더자리_4절_둘째표",
+     _sub("## 5. 범위",
+          "### 보조 지표\n\n| M3x | 완료까지 걸린 시간 | 높음 | 낮춘다 |  | 분기 내 |\n"
+          "|---|---|---|---|---|---|\n\n## 5. 범위"),
+     "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
+
+    ("헤더자리_4절_밖",
+     _sub("## 3. 요구사항",
+          "| M3x | 완료까지 걸린 시간 | 높음 | 낮춘다 |  | 분기 내 |\n"
+          "|---|---|---|---|---|---|\n\n## 3. 요구사항"),
+     "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
+
+    # ↓ F044 5차 SHOULD-2 — 접두를 좁히며 들어온 **새 상쇄**. `looks` 는 아는 접두만
+    #   세는데 `read` 가 모든 접두를 세면, 모르는 접두의 정식 노드 하나가 하이픈
+    #   헤딩 하나를 지운다. X9 를 고치면 R4 의 판정이 "다시 나타나는" 모양이었다.
+    ("상쇄_하이픈_헤딩과_모르는_접두_정식노드",
+     _sub("## 3. 요구사항",
+          "### R4 - 하이픈 헤딩\n\n### X9 — 모르는 접두의 정식 노드\n\n## 3. 요구사항"),
+     "PLAN-PARSE", pl.BLOCK, "노드처럼 보이는 헤딩인데"),
+
+    # ↓ F044 5차 SHOULD-1 — (조각 종류 × 규칙) 쌍의 **빈칸**을 메운다.
+    #   아래 넷이 없으면 "지표 규칙을 번호 없는 조각에만 적용" 류의 도메인 변이가
+    #   살아남는다 — 다른 판정이 그 조각을 대신 덮어 주기 때문이다.
+    ("노드절_안의_어긋난_지표행",
+     _sub("### R1 —", "| M3x | 절에 섞인 어긋난 지표 | 높음 | 낮춘다 |  | 분기 내 |\n\n### R1 —"),
+     "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
+
+    ("노드절_안의_올바른_지표행",
+     _sub("### R1 —", "| M9 | 절 밖 지표 | 1% | 2% | 대시보드 X | 2027-01-01 |\n\n### R1 —"),
+     "PLAN-PARSE", pl.BLOCK, "4절 밖에 있다"),
+
+    ("지표절_안의_하이픈_헤딩",
+     _sub("## 5. 범위", "### R8 - 4절 안의 하이픈 헤딩\n\n## 5. 범위"),
+     "PLAN-PARSE", pl.BLOCK, "노드처럼 보이는 헤딩인데"),
+
+    ("지표절_안의_올바른_노드",
+     _sub("## 5. 범위", "### R8 — 4절 안의 올바른 노드\n\n## 5. 범위"),
+     "PLAN-PARSE", pl.BLOCK, "가 제 절 밖에 있다"),
+
+    ("그밖의번호절_안의_올바른_노드",
+     _sub("## 3. 요구사항", "### R8 — 2절 안의 올바른 노드\n\n## 3. 요구사항"),
+     "PLAN-PARSE", pl.BLOCK, "가 제 절 밖에 있다"),
+
+    ("번호없는_구역의_올바른_지표행",
+     lambda text: text + "\n## 부록\n\n| M9 | 부록의 올바른 지표 | 1% | 2% | 대시보드 X | 2027-01-01 |\n",
+     "PLAN-PARSE", pl.BLOCK, "4절 밖에 있다"),
+]
+
+# ↓ F044 5차 MUST-1 — 접두 좁힘(`[A-Z]` → `_NODE_KINDS`)이 **무관측**이었다.
+#   구역 밖 하이픈 헤딩 결함 도출이 전부 `R4` 라, 접두 도출이 깨져 `[R]` 하나로
+#   줄어도 26 OK 였다. **접두마다** 돌리면 깨진 접두의 이름으로 실패한다.
+#   손으로 U·P·R·A 를 적지 않는다 — 아는 종류가 늘면 여기가 따라 는다.
+DEFECTS += [
+    (f"구역밖_하이픈_헤딩_{kind}",
+     _sub("## 3. 요구사항", f"### {kind}7 - 하이픈 헤딩\n\n## 3. 요구사항"),
+     "PLAN-PARSE", pl.BLOCK, "노드처럼 보이는 헤딩인데")
+    for kind in sorted(pl._NODE_KINDS)
 ]
 
 
@@ -320,6 +384,39 @@ def _segment_kind(seg: dict) -> str:
 
 #: 위 분류기가 낼 수 있는 값 전부 — 늘면 커버리지 테스트가 **그 이름으로** 실패한다
 _SEGMENT_KINDS = ("노드절", "지표절", "그밖의번호절", "번호없음")
+
+
+def _rules_for(kind: str) -> set:
+    """
+    조각 종류가 **받는 규칙**. `plan_lint` 의 분기 구조에서 도출한다.
+
+    `_unread_regions` 는 `_SECTION_KINDS` 에 있는 절이면 '절 전수', 아니면
+    '보인다 + 절 밖' 으로 갈린다. `_unread_metric_regions` 는 4절이면 '미판독'
+    (전수), 아니면 '미판독(보인다) + 절 밖' 으로 갈린다. **그 두 갈림이 전부다.**
+    """
+    node = {"노드:절전수"} if kind == "노드절" else {"노드:보인다", "노드:절밖"}
+    metric = {"지표:미판독"} if kind == "지표절" else {"지표:미판독", "지표:절밖"}
+    return node | metric
+
+
+def _rules_fired(text: str) -> set:
+    """
+    이 본문에서 실제로 울린 **(조각 종류, 규칙)** 쌍.
+
+    메시지 문구가 아니라 검사기의 **중간 산출**에서 꺼낸다 — 문구는 서식이고
+    규칙은 사실이다. 문구로 분류하면 메시지를 다듬는 커밋마다 커버리지가 흔들린다.
+    """
+    doc = pl.PlanDoc(_CLEAN, text)
+    kind_of = {pl._segment_label(s): _segment_kind(s) for s in doc.segments}
+    fired = set()
+    for where, kind_of_hit, _info, kinds, _samples in pl._unread_regions(doc):
+        rule = (("노드:절전수" if kinds else "노드:보인다")
+                if kind_of_hit == "미판독" else "노드:절밖")
+        fired.add((kind_of.get(where, "?"), rule))
+    for where, kind_of_hit, _count in pl._unread_metric_regions(doc):
+        rule = "지표:미판독" if kind_of_hit == "미판독" else "지표:절밖"
+        fired.add((kind_of.get(where, "?"), rule))
+    return fired
 
 
 def _judge(module, text: str, name: str = "derived.md") -> list:
@@ -391,6 +488,33 @@ class CleanBaselineTest(unittest.TestCase):
             [r for r in _judge(pl, bare) if r["label"] == pl.BLOCK],
             "같은 본문이 펜스 **밖**에서도 통과한다 — 그러면 위의 통과는 펜스를 "
             "뺐다는 증거가 아니다. 이 구역을 보는 규칙이 아예 없다는 뜻이다")
+
+    def test_좁힘으로_풀린_소제목과_용어행은_통과한다(self):
+        """
+        **음성 대조** — 판별을 좁히며 제외한 구간이 실제로 통과하는가
+        (ADR-026 결정 17 / F044 5차 MUST-1).
+
+        결정 17 은 "범위를 좁힌 수정은 **제외된 구간에 사는 기대**를 같은 커밋에
+        둔다" 고 한다. 그 기대가 없어서, `_NODE_LIKE_RE` 를 `[A-Z]` 로 되돌려도
+        `_METRIC_LIKE_RE` 를 `[Mm]\\w*\\d` 로 되돌려도 **26 OK** 였다.
+
+        여기 있는 것은 기획 문서에 흔한 것들이다 — 분기 로드맵 소제목, 버전 소제목,
+        그리고 용어·보조 수치 표. 이것들이 막히면 하네스를 쓸 수 없다.
+        """
+        text = self.text.replace(
+            "## 3. 요구사항",
+            "### Q1 2027 — 로드맵 분기\n\n내용.\n\n### V2 초안 — 버전 소제목\n\n내용.\n\n"
+            "## 3. 요구사항", 1)
+        text = text.replace(
+            "## 6. 가정",
+            "| 약어 | 뜻 |\n|---|---|\n| MAU7 | 7일 활성 사용자 |\n| DAU | 일 활성 |\n\n"
+            "## 6. 가정", 1)
+        self.assertNotEqual(self.text, text, "앵커가 낡았다")
+        blocks = [r for r in _judge(pl, text) if r["label"] == pl.BLOCK]
+        self.assertEqual(
+            [], blocks,
+            "좁힘으로 제외했다고 적은 구간이 막힌다:\n"
+            + "\n".join(f"  {r['id']} {r['target']} — {r['message'][:80]}" for r in blocks))
 
     def test_범위_줄이_무엇을_보았는지_적는다(self):
         """초록이 '깨끗하다' 인지 '안 봤다' 인지 독자가 구별할 수 있어야 한다."""
@@ -467,31 +591,37 @@ class CheckerCoverageTest(unittest.TestCase):
         도메인을 바꾸는 수정(어느 텍스트를 세는가)은 라벨 변이(3층)가 **원리적으로
         못 본다**. 그래서 그 델타의 관측은 2층이 진다.
 
-        **무엇을 세는가가 핵심이다.** 전 판은 도출된 문서에 *존재하는* 조각 종류를
-        셌고, 기준 문서가 이미 네 종류를 전부 가지므로 어떤 결함 도출을 지워도
-        통과했다 — 동어반복이었다 (F044 4차 SHOULD-1). 지금은 **기대한 판정이
-        실제로 내려앉은 조각**을 센다. 그 구역의 규칙을 지우면 판정이 사라지고,
-        사라지면 그 종류의 커버리지가 비어 **종류 이름으로** 실패한다.
+        **무엇을 세는가가 핵심이다.** 두 번 틀렸다:
+
+        - 1판: 도출된 문서에 *존재하는* 조각 종류를 셌다. 기준 문서가 이미 네 종류를
+          전부 가지므로 어떤 결함 도출을 지워도 통과했다 (4차 SHOULD-1).
+        - 2판: 판정이 내려앉은 **조각 종류**를 셌다. 종류 하나에 규칙이 여럿인데
+          **아무 규칙이나 하나** 울리면 덮인 것으로 읽혀, `그밖의번호절` 은
+          `절이_비었다`(PLAN-SEC)가, `지표절` 은 `지표_열_이름_변경` 이 대신 덮었다.
+          "지표 규칙을 번호 없는 조각에만 적용" 류의 도메인 변이 셋이 살아남았다
+          (5차 SHOULD-1).
+
+        지금은 **(조각 종류 × 규칙) 쌍**을 센다. 필요한 쌍은 `_rules_for` 가
+        검사기의 분기에서 도출하고, 울린 쌍은 `_rules_fired` 가 검사기의 중간
+        산출에서 꺼낸다. 어느 쪽도 손 목록이 아니다.
         """
         clean = _CLEAN.read_text(encoding="utf-8")
         covered: dict = {}
-        for name, transform, checker, label, phrase in DEFECTS:
-            broken = transform(clean)
-            # 조각 라벨 → 종류. 판정의 `target` 이 라벨을 달고 오므로 되짚을 수 있다.
-            kind_of = {pl._segment_label(seg): _segment_kind(seg)
-                       for seg in pl.PlanDoc(_CLEAN, broken).segments}
-            for result in _judge(pl, broken):
-                if not _matches([result], checker, label, phrase):
-                    continue
-                _, sep, where = result["target"].partition(" :: ")
-                if sep and where in kind_of:
-                    covered.setdefault(kind_of[where], set()).add(name)
+        for name, transform, _c, _l, _p in DEFECTS:
+            for pair in _rules_fired(transform(clean)):
+                covered.setdefault(pair, set()).add(name)
+        # 기준 문서 자신이 울리는 쌍은 **빼지 않는다** — 울리면 기준선이 깨지므로
+        # 애초에 공집합이고, 공집합임을 여기서 함께 고정한다.
+        self.assertEqual(set(), _rules_fired(clean),
+                         "기준 문서가 구역 규칙을 울린다 — 1층이 먼저 깨졌다")
         for kind in _SEGMENT_KINDS:
-            with self.subTest(조각=kind):
-                self.assertIn(kind, covered,
-                              f"'{kind}' 조각에 **판정이 내려앉는** 결함 도출이 없다 — "
-                              "그 구역의 규칙은 되돌려도 아무것도 실패하지 않는다. "
-                              f"지금 덮인 것: { {k: sorted(v) for k, v in covered.items()} }")
+            for rule in sorted(_rules_for(kind)):
+                with self.subTest(조각=kind, 규칙=rule):
+                    self.assertIn(
+                        (kind, rule), covered,
+                        f"({kind} × {rule}) 를 울리는 결함 도출이 없다 — 그 쌍의 "
+                        "규칙은 되돌려도 아무것도 실패한다. 같은 조각의 **다른** "
+                        "규칙이 덮어 주는 것으로는 닫히지 않는다")
 
     def test_모호_패턴_목록이_고정된다(self):
         """
@@ -734,21 +864,51 @@ class WiringTest(unittest.TestCase):
         repo = (_HARNESS_ROOT / "..").resolve()
         lint = repo / ".claude" / "bin" / "lint.py"
         if not lint.is_file():
-            return {}, []
+            return {}, []       # 개발 하네스 밖 — 비교할 레지스트리 자체가 없다
         module = _load(lint)
-        roots = module._co_roots()
-        found = []
-        for label, root in roots.items():
-            for rel in module._co_tracked(root):
-                if rel.endswith("commands/handoff.md"):
-                    found.append((label, root / rel))
+        roots, found = {}, []
+        for label, root in module._co_roots().items():
+            tracked = module._co_tracked(root)
+            if tracked is None:
+                # git 이 아닌 배치 — '추적되는 내용' 이라는 계약이 없다. 전엔
+                # `for rel in None` 으로 **TypeError** 였고, 그래서 "단독 배포
+                # 26 OK" 는 git 커밋된 트리에서만 참이었다 (F044 5차 SHOULD-3).
+                continue
+            roots[label] = root
+            found += [(label, root / rel) for rel in tracked
+                      if rel.endswith("commands/handoff.md")]
         return roots, found
+
+    def test_템플릿_트리가_없으면_루트는_MAIN_하나다(self):
+        """
+        `_co_roots` 의 가드를 **커밋된 테스트가** 지킨다 (F044 5차 SHOULD-3).
+
+        가드가 사는 조건(`src/harness_template/` 부재)이 메타 리포에는 없다.
+        그래서 메타 리포에서 가드를 빼도 아무것도 실패하지 않았다 — 고친 것을
+        아무도 지켜 주지 않는 상태였다. 조건을 **만들어서** 지킨다.
+        """
+        repo = (_HARNESS_ROOT / "..").resolve()
+        lint = repo / ".claude" / "bin" / "lint.py"
+        if not lint.is_file():
+            self.skipTest("개발 하네스 밖 — 지킬 `lint.py` 가 없다")
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "repo" / ".claude" / "bin"
+            fake.mkdir(parents=True)
+            copy = fake / "lint.py"
+            copy.write_bytes(lint.read_bytes())
+            module = _load(copy)
+            self.assertFalse(module._HT.is_dir(),
+                             "모사 트리에 템플릿이 있으면 이 테스트는 아무것도 안 본다")
+            self.assertEqual(
+                ["MAIN"], sorted(module._co_roots()),
+                "템플릿 트리가 없는 배치에서 루트가 MAIN 하나가 아니다 — 가드가 "
+                "빠졌으면 여기서 FileNotFoundError 로 죽는다")
 
     def test_handoff_는_자기_glob_을_쓰지_않고_targets_에_묻는다(self):
         """배선 사본 **전부**가 조건을 검사기에 묻고 종료 코드를 세 갈래로 읽는가."""
-        _roots, copies = self._handoff_copies()
-        if not copies:
-            self.skipTest("개발 하네스 밖 — 단독 배포된 planning-harness 다")
+        roots, copies = self._handoff_copies()
+        if not roots:
+            self.skipTest("개발 하네스 밖이거나 git 배치가 아니다 — 레지스트리가 없다")
         for label, path in copies:
             # **코드 펜스 안**만 본다. 펜스 밖 산문은 '왜 그 glob 을 더 이상 쓰지
             # 않는지' 를 설명하며 그 문자열을 인용한다.
@@ -780,10 +940,15 @@ class WiringTest(unittest.TestCase):
         그래서 템플릿 트리 없이 하네스 한 벌만 가져간 다운스트림(루트 = MAIN
         하나)에서 거짓 실패했다 (F044 4차 SHOULD-2). 배선이 빠진 변형은 여전히
         **그 변형 이름으로** 걸린다 — 느슨해진 것이 아니라 배치를 따라간다.
+
+        **skip 은 루트가 0 일 때만이다** (5차 SHOULD-3). 전엔 `copies` 가 비면
+        건너뛰었고, 그래서 `lint.py` 는 있는데 handoff 사본이 하나도 없는 트리가
+        `skipped` 로 조용히 지나갔다 — docstring 의 "대상 0 을 조용한 성공으로
+        읽지 않는다" 와 정면으로 어긋났다. 지금은 그 배치에서 **실패한다.**
         """
         roots, copies = self._handoff_copies()
-        if not copies:
-            self.skipTest("개발 하네스 밖 — 단독 배포된 planning-harness 다")
+        if not roots:
+            self.skipTest("개발 하네스 밖이거나 git 배치가 아니다 — 레지스트리가 없다")
         self.assertIn("MAIN", roots, "메인 루트를 도출하지 못했다")
         self.assertEqual(
             sorted(roots), sorted({label for label, _ in copies}),
