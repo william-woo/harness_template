@@ -8,3 +8,6 @@
 
 # Atlassian 매핑 (머신 로컬 — ADR-023 비용 절)
 **/harness/.claude/state/atlassian/map.json
+
+# F041 렌더 잔여물 — 추적하면 다운스트림이 배선 없는 handoff 사본을 받는다 (F044 8차 MUST-2)
+**/harness/.opencode/_f041check/

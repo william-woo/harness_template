@@ -410,12 +410,15 @@ def _table_rows(lines: list) -> tuple:
             continue
         seps |= block_seps
         heads |= {index - 1 for index in block_seps}
-        # 표는 **헤더 줄에서 시작한다.** 그 위 산문까지 행으로 세면 거짓 차단이다 —
-        # 표 위에 빈 줄 없이 산문이 붙으면 마크다운은 **표로 렌더하지 않는다**
-        # (실측 2026-11-30: `<table>` 이 아예 안 생기고 통째로 `<p>` 가 된다).
-        # 아래 산문은 반대로 `<td>` 가 되므로 그대로 센다 (7차 SHOULD-2).
-        rows |= {index for index, _ in block
-                 if index >= max(min(block_seps) - 1, block[0][0])}
+        # 표는 **첫 구분선 바로 윗줄(헤더)에서 시작한다.** 그 위 산문까지 행으로
+        # 세면 거짓 차단이다 — 렌더러에 따라 표가 아예 안 생기거나(python-markdown:
+        # 통째로 `<p>`) 산문과 표가 갈라지는데(GFM: `<p>` + `<table>`), **어느
+        # 쪽에서도 그 줄은 행이 아니다** (7차 SHOULD-2 · 8차 SHOULD-1 로 엔진 둘 실측).
+        # 표 아래의 **문단 텍스트**는 반대로 `<td>` 가 되므로 그대로 센다.
+        #
+        # `min` 인 이유 (8차 MUST-1): 한 블록에 구분선이 여럿이면 **첫** 구분선이
+        # 표의 시작이다. `max` 면 둘째 구분선 앞의 줄머리 `|` 없는 행이 통째로 빠진다.
+        rows |= {index for index, _ in block if index >= min(block_seps) - 1}
     rows |= {index for index, line in enumerate(lines) if line.strip().startswith("|")}
     data, header_like = [], []
     for index, line in enumerate(lines):
@@ -464,7 +467,7 @@ def _unread_regions(doc: PlanDoc) -> list:
             seen = [l for l in lines if _HEADING_RE.match(l)]
             if len(seen) > len(read):
                 out.append((where, "미판독", len(seen) - len(read), sorted(kinds),
-                            [l.strip() for l in seen if not _NODE_RE.match(l)][:3]))
+                            [_visible(l) for l in seen if not _NODE_RE.match(l)][:3]))
             continue
 
         looks = [l for l in lines if _NODE_LIKE_RE.match(l)]
@@ -474,11 +477,22 @@ def _unread_regions(doc: PlanDoc) -> list:
         read_like = [n for n in read if n[1] in _NODE_KINDS]
         if len(looks) > len(read_like):
             out.append((where, "미판독", len(looks) - len(read_like), [],
-                        [l.strip() for l in looks if not _NODE_RE.match(l)][:3]))
+                        [_visible(l) for l in looks if not _NODE_RE.match(l)][:3]))
         for node_id, kind, _title, _seg in read:
             home = _NODE_KINDS.get(kind, ("", "?"))[1]
             out.append((where, "절밖", node_id, [kind], [f"{home}절"]))
     return out
+
+
+def _visible(line: str) -> str:
+    """줄을 **보이는 대로** 한 줄에 적는다 — 들여쓰기는 남기고 제어문자는 중화한다.
+
+    들여쓰기를 지우면 원인이 가려진다 (8차 NIT-2): `  | M3 | … |` 이 멀쩡한
+    `| M3 | … |` 로 찍히면 작성자는 왜 막혔는지 알 수 없다. 제어문자를 그대로
+    반사하면 터미널이 그것을 **실행**한다 (8차 NIT-3) — 로컬 CLI 라 위험은 낮지만,
+    입력을 출력에 싣는 자리에서 중화하지 않을 이유도 없다.
+    """
+    return "".join(ch if ch.isprintable() else repr(ch)[1:-1] for ch in line.rstrip())
 
 
 def _samples(candidates: list) -> list:
@@ -488,7 +502,7 @@ def _samples(candidates: list) -> list:
     때 그렇다 (7차 SHOULD-2). 열 이름이 어긋난 헤더 줄이 데이터로 셀 때도
     "줄머리 `|` 로 시작하라" 는 조언만으로는 오도한다 (7차 NIT-2).
     """
-    return [line.strip()[:60] for line in candidates if not _METRIC_ROW_RE.match(line)][:3]
+    return [_visible(line)[:60] for line in candidates if not _METRIC_ROW_RE.match(line)][:3]
 
 
 def _unread_metric_regions(doc: PlanDoc) -> list:
