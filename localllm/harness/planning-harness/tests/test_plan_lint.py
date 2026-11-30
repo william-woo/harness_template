@@ -390,6 +390,25 @@ DEFECTS = [
           "| M3x | 어긋난 지표 | 높음 | 낮춘다 |  | 분기 내 |\n\n## 5. 범위"),
      "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
 
+    # ↓ F044 7차 MUST-1 — 행 판별 합집합의 **②항**(줄머리 `|`)이 무관측이었다.
+    #   6차에 ①(표 블록 소속)을 더하면서, 기존 결함 입력이 전부 ①에도 걸리게 됐다.
+    #   그래서 ②를 통째로 지워도 29 OK 였다 — 넓히는 수정이 **먼저 있던 항**의
+    #   관측을 가려 버린 것이고, 결정 17 이 말하는 "도메인을 바꾸는 수정" 이다.
+    #   ②가 없으면 구분선 없는 문단의 지표 행이 표가 아니게 되어 빠져나간다.
+    ("4절_구분선_없는_블록의_지표행",
+     _sub("## 5. 범위",
+          "| M3x | 구분선 없는 블록의 어긋난 행 | 높음 | 낮춘다 |  | 분기 내 |\n\n## 5. 범위"),
+     "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
+
+    # ↓ F044 7차 SHOULD-1 — 구분선 판별의 `-` 요구가 무관측이었다. 빼면 빈 행
+    #   `| | | | | | |` 이 구분선이 되어 **윗줄이 헤더 자리로 면제**를 받는다.
+    #   아래 둘은 현행에서 평범한 행 둘(읽히지 않음)이고, 변이 아래서는 0 건이다.
+    ("4절_빈_행_위의_헤더_꼴_행",
+     _sub("## 5. 범위",
+          "| 비고 | 지표 | 현재값 | 목표값 | 측정수단 | 기한 |\n"
+          "| | | | | | |\n\n## 5. 범위"),
+     "PLAN-PARSE", pl.BLOCK, "지표로 읽지 못했다"),
+
     # ↓ F044 6차 SHOULD-2 — `_is_exempt_header` 의 **순서** 엄격함이 무관측이었다.
     #   `sorted()` 로 바꿔도 28 OK 였고, 그러면 열 순서를 바꾼 둘째 표 헤더가 면제를
     #   받아 현재값과 목표값이 뒤바뀐 채 통과한다 (`_metric_header` 는 첫 표만 본다).
@@ -473,7 +492,7 @@ def _rules_fired(text: str) -> set:
         rule = (("노드:절전수" if kinds else "노드:보인다")
                 if kind_of_hit == "미판독" else "노드:절밖")
         fired.add((kind_of.get(where, "?"), rule))
-    for where, kind_of_hit, _count in pl._unread_metric_regions(doc):
+    for where, kind_of_hit, _count, _samples in pl._unread_metric_regions(doc):
         rule = "지표:미판독" if kind_of_hit == "미판독" else "지표:절밖"
         fired.add((kind_of.get(where, "?"), rule))
     return fired
@@ -584,21 +603,35 @@ class CleanBaselineTest(unittest.TestCase):
         바뀐다**는 것이다. 넓힘도 같은 의무를 진다 — 새로 들어온 구간이 의도한
         것만인지 같은 커밋에서 고정한다.
 
-        '줄머리 `|`' 에 '구분선을 가진 블록에 속함' 을 더했다. 표의 경계를 구분선이
-        정하므로, 표가 끝난 뒤 빈 줄 다음의 산문은 — `|` 를 품고 있어도, `M3x` 같은
-        토큰을 품고 있어도 — 행이 되지 않는다.
+        '줄머리 `|`' 에 '구분선을 가진 블록에 속함' 을 더했다. 세 가지가 들어오면
+        안 된다 — 아래 각각이 그 하나씩이다.
         """
-        text = self.text.replace(
-            "## 5. 범위",
-            "측정수단 칸은 `대시보드 | 쿼리` 처럼 파이프를 쓴 표현을 담을 수 있다.\n"
-            "M3x 는 지표가 아니라 이 문장의 토큰이다.\n\n"
-            "## 5. 범위", 1)
-        self.assertNotEqual(self.text, text, "앵커가 낡았다")
-        blocks = [r for r in _judge(pl, text) if r["label"] == pl.BLOCK]
-        self.assertEqual(
-            [], blocks,
-            "표 밖 산문이 표의 행으로 읽힌다 — 넓힘이 의도한 구간을 넘었다:\n"
-            + "\n".join(f"  {r['id']} {r['target']} — {r['message'][:80]}" for r in blocks))
+        cases = {
+            # 표가 끝난 뒤 빈 줄 다음의 산문. `|` 도 `M3x` 도 품고 있다.
+            "표 뒤 산문": "측정수단 칸은 `대시보드 | 쿼리` 처럼 파이프를 쓸 수 있다.\n"
+                          "M3x 는 지표가 아니라 이 문장의 토큰이다.\n\n",
+            # 표 **바로 위** 산문 (빈 줄 없이). 마크다운은 이 표를 아예 렌더하지
+            # 않는다 — `<table>` 이 안 생기고 통째로 `<p>` 다 (실측 2026-11-30).
+            # 윗줄까지 행으로 세면 **거짓 차단**이고, 6차 판이 그랬다 (7차 SHOULD-2).
+            "표 위 산문": None,
+            # setext 밑줄. `_is_table_separator` 가 `|` 를 요구하는 이유다 —
+            # `---` 를 구분선으로 읽으면 **윗줄 산문이 헤더 자리**가 된다.
+            "setext 밑줄": "이번 분기의 지표는 둘이다.\n---\n\n",
+        }
+        for name, prefix in cases.items():
+            with self.subTest(경우=name):
+                if name == "표 위 산문":
+                    text = self.text.replace(
+                        "| ID | 지표 |", "아래 표가 이번 분기의 성공지표다.\n| ID | 지표 |", 1)
+                else:
+                    text = self.text.replace("## 5. 범위", prefix + "## 5. 범위", 1)
+                self.assertNotEqual(self.text, text, "앵커가 낡았다")
+                blocks = [r for r in _judge(pl, text) if r["label"] == pl.BLOCK]
+                self.assertEqual(
+                    [], blocks,
+                    f"{name} 이 표의 행으로 읽힌다 — 넓힘이 의도한 구간을 넘었다:\n"
+                    + "\n".join(f"  {r['id']} {r['target']} — {r['message'][:90]}"
+                                for r in blocks))
 
     def test_범위_줄이_무엇을_보았는지_적는다(self):
         """초록이 '깨끗하다' 인지 '안 봤다' 인지 독자가 구별할 수 있어야 한다."""

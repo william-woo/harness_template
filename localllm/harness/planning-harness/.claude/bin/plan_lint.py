@@ -409,8 +409,13 @@ def _table_rows(lines: list) -> tuple:
         if not block_seps:
             continue
         seps |= block_seps
-        heads |= {index - 1 for index in block_seps} & {index for index, _ in block}
-        rows |= {index for index, _ in block}
+        heads |= {index - 1 for index in block_seps}
+        # 표는 **헤더 줄에서 시작한다.** 그 위 산문까지 행으로 세면 거짓 차단이다 —
+        # 표 위에 빈 줄 없이 산문이 붙으면 마크다운은 **표로 렌더하지 않는다**
+        # (실측 2026-11-30: `<table>` 이 아예 안 생기고 통째로 `<p>` 가 된다).
+        # 아래 산문은 반대로 `<td>` 가 되므로 그대로 센다 (7차 SHOULD-2).
+        rows |= {index for index, _ in block
+                 if index >= max(min(block_seps) - 1, block[0][0])}
     rows |= {index for index, line in enumerate(lines) if line.strip().startswith("|")}
     data, header_like = [], []
     for index, line in enumerate(lines):
@@ -476,6 +481,16 @@ def _unread_regions(doc: PlanDoc) -> list:
     return out
 
 
+def _samples(candidates: list) -> list:
+    """센 행 중 **읽히지 않은** 것 몇 개. 어느 줄이 문제인지 지목하기 위한 것이다.
+
+    수만 적으면 작성자가 원인을 찾지 못한다 — 특히 넓힌 판별이 뜻밖의 줄을 삼켰을
+    때 그렇다 (7차 SHOULD-2). 열 이름이 어긋난 헤더 줄이 데이터로 셀 때도
+    "줄머리 `|` 로 시작하라" 는 조언만으로는 오도한다 (7차 NIT-2).
+    """
+    return [line.strip()[:60] for line in candidates if not _METRIC_ROW_RE.match(line)][:3]
+
+
 def _unread_metric_regions(doc: PlanDoc) -> list:
     """지표 행도 **같은 분할**에서 센다 — 4절은 전수, 그 밖은 '보이는데 안 읽힘' + '절 밖'."""
     out = []
@@ -487,7 +502,8 @@ def _unread_metric_regions(doc: PlanDoc) -> list:
             data, header_like = _table_rows(lines)
             counted = data + [h for h in header_like if not _is_exempt_header(h)]
             if len(counted) > len(read):
-                out.append((where, "미판독", len(counted) - len(read)))
+                out.append((where, "미판독", len(counted) - len(read),
+                            _samples(counted)))
             continue
         # 4절 **밖**에는 지킬 열 이름 계약이 없다. 그래서 '헤더처럼 생겼다' 가
         # 면죄부가 될 수 없고, 헤더 자리 행도 그대로 '보인다' 에 든다 (5차 MUST-2).
@@ -495,9 +511,9 @@ def _unread_metric_regions(doc: PlanDoc) -> list:
         # 구분선일 수 없고, 여기 규칙은 '표의 행' 이 아니라 '지표처럼 보인다' 다.
         looks = [l for l in lines if _METRIC_LIKE_RE.match(l)]
         if len(looks) > len(read):
-            out.append((where, "미판독", len(looks) - len(read)))
+            out.append((where, "미판독", len(looks) - len(read), _samples(looks)))
         if read:
-            out.append((where, "절밖", len(read)))
+            out.append((where, "절밖", len(read), []))
     return out
 
 
@@ -556,11 +572,14 @@ def _check_partial_unread(checker: str, doc: PlanDoc) -> list:
                               f"{samples[0]}에 있어야 한다. 절 밖의 항목은 그 절의 "
                               "규칙을 받지 않아 조용히 빠진다"))
 
-    for where, _kind_of, count in _unread_metric_regions(doc):
+    for where, _kind_of, count, samples in _unread_metric_regions(doc):
         if _kind_of == "미판독":
+            example = f" (예: {' · '.join(samples)})" if samples else ""
             out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
-                              f"표의 행 {count}개를 지표로 읽지 못했다 — 행은 "
-                              "줄머리 `|` 로 시작하고 ID 칸이 `M<숫자>` 여야 한다"))
+                              f"표의 행 {count}개를 지표로 읽지 못했다{example} — 행은 "
+                              "줄머리 `|` 로 시작하고 ID 칸이 `M<숫자>` 여야 한다. "
+                              "열 이름이 기대와 다른 **헤더 줄도 행으로 센다** — 그 "
+                              "자리를 무조건 빼면 전수 검사를 통째로 피할 수 있다"))
         else:
             out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
                               f"지표 {count}개가 4절 밖에 있다 — 성공지표는 4절 표에만 "
