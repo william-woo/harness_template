@@ -27,6 +27,7 @@ import contextlib
 import importlib.util
 import io
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
@@ -369,9 +370,18 @@ DEFECTS = [
 
     # 기대 문구에 **샘플 조각**을 묶는다 — 판정이 어느 줄인지 지목하는 동작이
     #   무관측이면 `_samples` 를 통째로 비워도 스위트가 통과한다 (8차 SHOULD-2).
+    #   입력을 **들여쓴다**: 선두 공백까지 기대에 넣어야 `_visible` 의 `rstrip` 이
+    #   `strip` 으로 되돌아가는 것을 본다 (9차 SHOULD-2). 들여쓰기를 지우면
+    #   `  | M3 | … |` 이 멀쩡한 `| M3 | … |` 로 찍혀 원인이 가려진다.
     ("4절_표_안의_비지표_행",
-     _sub("| M2 | 재시도", "| 약어 | 뜻 | 설명 | 비고 | 출처 | 기한 |\n| M2 | 재시도"),
-     "PLAN-PARSE", pl.BLOCK, "(예: | 약어 | 뜻 |"),
+     _sub("| M2 | 재시도", "  | 약어 | 뜻 | 설명 | 비고 | 출처 | 기한 |\n| M2 | 재시도"),
+     "PLAN-PARSE", pl.BLOCK, "(예:   | 약어 | 뜻 |"),
+
+    # 제어문자는 **중화**돼야 한다 — 입력을 출력에 싣는 자리다 (9차 SHOULD-2).
+    #   중화를 빼면 샘플에 ESC 가 그대로 실려 터미널이 그것을 해석한다.
+    ("4절_제어문자가_든_행",
+     _sub("| M2 | 재시도", "| M3\x1b[2J | 제어문자 | 높음 | 낮춘다 |  | 분기 내 |\n| M2 | 재시도"),
+     "PLAN-PARSE", pl.BLOCK, r"M3\x1b[2J"),
 
     # ↓ F044 6차 MUST-2 — 마크다운 표의 행은 줄머리 `|` 를 **요구하지 않는다**
     #   (`M3x | … |` 도 `<td>` 로 렌더된다). 줄머리 `|` 인 줄만 세면 읽는 쪽과
@@ -981,6 +991,28 @@ class DefaultScanTest(unittest.TestCase):
                              "뒤 문서의 BLOCK 을 보지 못했다 — 첫 문서만 검사하고 있다")
 
 
+def _is_wiring_copy(rel: str) -> bool:
+    """추적 경로가 **배선 사본**인가 — 이름이 `handoff.md` 이고 하네스 소유 경로 안.
+
+    폭이 두 번 틀렸고 **두 번 다 커밋된 테스트가 없었다**:
+
+    - **좁았을 때** (`commands/handoff.md` 로 끝나는 것만): 렌더 잔여물 디렉토리의
+      사본을 원리적으로 못 봤고, 그래서 배선 없는 사본이 커밋에 들어갔다. 그것을
+      막으라고 둔 단언은 이 필터 **뒤**에 있어서 공회전이었다 (F044 8차 MUST-2)
+    - **넓었을 때** (이름만): 다운스트림이 자기 `docs/handoff.md`(인수인계 문서
+      같은 것)를 두면 배선이 없다고 **매 handoff 마다 exit 1** 을 낸다. AC5 가
+      금지하는 바로 그것이다 (9차 SHOULD-1)
+
+    하네스 설정은 점으로 시작하는 디렉토리(`.claude/`·`.opencode/`·`.codex/`)에
+    산다는 규약을 쓴다 — 호스트가 늘어도 **목록을 고치지 않고** 따라간다.
+
+    **술어는 여기 하나다.** 도출하는 쪽과 그 폭을 지키는 쪽이 같은 함수를 봐야
+    한쪽만 고쳐지는 일이 없다.
+    """
+    parts = PurePosixPath(rel).parts
+    return parts[-1] == "handoff.md" and any(p.startswith(".") for p in parts[:-1])
+
+
 class WiringTest(unittest.TestCase):
     """
     배선이 **검사기에서 조건을 도출**하는가 (ADR-026 결정 12 / 리뷰 MUST-2).
@@ -1016,15 +1048,7 @@ class WiringTest(unittest.TestCase):
                 # 26 OK" 는 git 커밋된 트리에서만 참이었다 (F044 5차 SHOULD-3).
                 continue
             roots[label] = root
-            # **이름으로** 고른다 — `commands/` 아래만 보면 그 밖에 커밋된 사본을
-            # 원리적으로 못 본다. 실제로 렌더 잔여물 디렉토리의 `handoff.md` 31 건이
-            # 커밋에 쓸려 들어갔고, 그것을 막으라고 둔 단언은 `commands/` 필터
-            # **뒤**에 있어서 공회전이었다 (F044 8차 MUST-2).
-            # 넓히는 것이 맞는 방향이다: 커밋된 `handoff.md` 는 **전부** 배선
-            # 사본이어야 한다. 배선 없는 사본을 가져간 다운스트림에서만 게이트가
-            # 조용히 꺼지기 때문이다.
-            found += [(label, root / rel) for rel in tracked
-                      if PurePosixPath(rel).name == "handoff.md"]
+            found += [(label, root / rel) for rel in tracked if _is_wiring_copy(rel)]
         return roots, found
 
     def test_템플릿_트리가_없으면_루트는_MAIN_하나다(self):
@@ -1052,6 +1076,63 @@ class WiringTest(unittest.TestCase):
                 "템플릿 트리가 없는 배치에서 루트가 MAIN 하나가 아니다 — 가드가 "
                 "빠졌으면 여기서 FileNotFoundError 로 죽는다")
 
+    def test_도출이_하네스_밖_handoff_는_빼고_안쪽은_전부_잡는다(self):
+        """
+        `_handoff_copies` 의 **고르는 폭**을 양방향으로 고정한다 (F044 9차 SHOULD-1·3).
+
+        이 폭은 두 번 틀렸고 **두 번 다 커밋된 테스트가 없었다**:
+
+        - 좁았을 때 (`commands/handoff.md` 로 끝나는 것만) — 렌더 잔여물 디렉토리의
+          사본을 원리적으로 못 봤고, 그래서 배선 없는 사본이 커밋에 들어갔다 (8차 MUST-2)
+        - 넓었을 때 (이름만) — 다운스트림의 `docs/handoff.md` 를 배선 사본으로 보고
+          **매 handoff 마다 exit 1** 을 냈다. AC5 가 금지하는 바로 그것이다 (9차 SHOULD-1)
+
+        메타 리포에는 둘 중 어느 조건도 없다 — 추적된 `handoff.md` 가 전부
+        `.claude/`·`.opencode/` 의 `commands/` 아래다. 그래서 **조건을 만들어서**
+        지킨다 (`_co_roots` 가드와 같은 방법).
+        """
+        repo = (_HARNESS_ROOT / "..").resolve()
+        lint = repo / ".claude" / "bin" / "lint.py"
+        if not lint.is_file():
+            self.skipTest("개발 하네스 밖 — 지킬 `lint.py` 가 없다")
+        wired = (_HARNESS_ROOT / ".." / ".claude" / "commands" / "handoff.md").resolve()
+        if not wired.is_file():
+            self.skipTest("배선 원본이 없다")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            cases = {
+                # 안쪽 — 전부 도출돼야 한다
+                ".claude/commands/handoff.md": True,     # 정상 배선
+                ".opencode/commands/handoff.md": True,   # 다른 호스트의 렌더본
+                ".opencode/_scratch/handoff.md": True,   # 8차의 그 잔여물 모양
+                # 바깥 — 도출되면 안 된다
+                "docs/handoff.md": False,                # 다운스트림의 인수인계 문서
+                "handoff.md": False,                     # 루트 직속
+            }
+            for rel in cases:
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(wired.read_bytes())
+            (root / ".claude" / "bin").mkdir(parents=True, exist_ok=True)
+            (root / ".claude" / "bin" / "lint.py").write_bytes(lint.read_bytes())
+            for cmd in (["init", "-q"], ["add", "-A"],
+                        ["-c", "user.email=t@t", "-c", "user.name=t",
+                         "commit", "-qm", "fixture"]):
+                if subprocess.run(["git", *cmd], cwd=root,
+                                  capture_output=True).returncode:
+                    self.skipTest("모사 리포를 만들 수 없다 — git 이 없거나 막혔다")
+            module = _load(root / ".claude" / "bin" / "lint.py")
+            tracked = module._co_tracked(root)
+            self.assertIsNotNone(tracked, "모사 리포가 git 으로 안 잡힌다")
+            picked = {rel for rel in tracked if _is_wiring_copy(rel)}
+            for rel, expected in cases.items():
+                with self.subTest(경로=rel):
+                    self.assertEqual(
+                        expected, rel in picked,
+                        f"`{rel}` 를 {'빠뜨렸다' if expected else '잘못 집었다'} — "
+                        "안쪽을 빠뜨리면 배선 없는 사본이 조용히 들어가고, 바깥을 "
+                        "집으면 다운스트림이 매 handoff 마다 거짓 실패를 본다")
+
     def test_handoff_는_자기_glob_을_쓰지_않고_targets_에_묻는다(self):
         """배선 사본 **전부**가 조건을 검사기에 묻고 종료 코드를 세 갈래로 읽는가."""
         roots, copies = self._handoff_copies()
@@ -1063,7 +1144,10 @@ class WiringTest(unittest.TestCase):
             fences = "\n".join(re.findall(r"^```(?:bash)?\n(.*?)^```",
                                           path.read_text(encoding="utf-8"),
                                           re.MULTILINE | re.DOTALL))
-            with self.subTest(사본=f"{label}:{path.name}"):
+            # 라벨에 **경로**를 쓴다 — 이름으로 고르게 되면서 라벨이 전부
+            # `handoff.md` 가 됐고, 사본이 여럿인 루트(`localllm` 은 `.claude/` 와
+            # `.opencode/` 둘)에서 어느 것이 걸렸는지 알 수 없었다 (9차 SHOULD-1).
+            with self.subTest(사본=f"{label}:{path.relative_to(roots[label])}"):
                 self.assertIn("plan_lint.py targets", fences,
                               "배선이 조건을 검사기에 묻지 않는다 — 여기서 glob 을 "
                               "따로 쓰면 검사기의 대상과 갈린다")
