@@ -358,39 +358,81 @@ def _segment_label(seg: dict) -> str:
     return f"{seg['num']}절" if seg["num"] is not None else f"'{seg['title']}' 구역"
 
 
+def _blank_separated(lines: list):
+    """빈 줄로 나뉜 블록을 `(줄 번호, 줄)` 묶음으로 낸다."""
+    block = []
+    for index, line in enumerate(lines):
+        if line.strip():
+            block.append((index, line))
+        elif block:
+            yield block
+            block = []
+    if block:
+        yield block
+
+
+def _is_table_separator(line: str) -> bool:
+    """표의 구분선인가 — `|` 와 `-` 를 **모두** 가진, 칸 문자만으로 된 줄.
+
+    `|` 를 요구하는 이유: `---` 만으로는 thematic break·setext 밑줄과 구별되지
+    않는다. 그것을 구분선으로 읽으면 바로 윗줄 **산문**이 헤더 자리가 된다.
+    """
+    stripped = line.strip()
+    return "|" in stripped and "-" in stripped and set(stripped) <= set("|-: ")
+
+
 def _table_rows(lines: list) -> tuple:
-    """표의 `(데이터 행, **헤더 자리** 행)`. 구분선은 어느 쪽에도 넣지 않는다.
+    """표 **블록**의 `(데이터 행, 헤더 자리 행)`. 구분선은 어느 쪽에도 넣지 않는다.
+
+    **블록으로 자르는 이유** (F044 6차 MUST-2): 마크다운 표의 행은 줄머리 `|` 를
+    요구하지 않는다 — `M3x | 어긋난 지표 | … |` 도 `<td>` 로 렌더된다. 줄머리 `|`
+    인 줄만 행으로 세면 그런 행을 **읽는 쪽**(`_METRIC_ROW_RE`)과 **세는 쪽**이
+    함께 못 봐서, 4절 안에 규칙 없는 구역이 생긴다 — 결정 16 이 없애려던 그
+    상태이고, 5차 MUST-2 와 같은 모양이다. 렌더 결과로는 작성자가 알아챌 수
+    없다는 점까지 같다.
+
+    행은 **두 규칙의 합집합**이다 — ① 구분선을 가진 블록(표)에 속한 줄 ② 줄머리가
+    `|` 인 줄. ②를 남기는 이유: ①만 쓰면 전보다 **느슨해진다.** 구분선 없는 문단에
+    `| M3x | … |` 를 적으면 표가 아니게 되어 빠져나간다. 넓히려던 수정이 다른 쪽에
+    구멍을 내서는 안 되므로, 전 판이 세던 것을 그대로 품고 그 위에 더한다.
+
+    그래서 표가 끝난 뒤 **빈 줄 다음의 산문**에 `|` 가 있어도 (줄머리가 아닌 한)
+    행이 되지 않는다 — 넓힘이 삼키는 구간을 산문까지 늘리지는 않는다.
 
     헤더 자리를 **따로** 돌려주는 이유 (F044 5차 MUST-2): 그 자리를 무조건 빼면
     4절에 **둘째 표**를 두고 그 헤더 자리에 어긋난 지표 행을 적는 것으로 전수 검사를
-    통째로 피할 수 있다. `_metric_header` 는 첫 표만 보므로 둘째 표의 헤더 자리는
-    규칙 없는 구역이었다 — 결정 16 이 없애려던 바로 그 상태다.
-
-    **무엇이 진짜 헤더인지는 열 이름이 정하고, 그 판정은 호출자가 한다.**
+    통째로 피할 수 있다. **무엇을 빼 줄지는 호출자가 정한다** (`_is_exempt_header`).
     """
-    seps, heads = set(), set()
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("|") and set(stripped) <= set("|-: "):
-            seps.add(index)
-            if index and lines[index - 1].strip().startswith("|"):
-                heads.add(index - 1)
+    seps, heads, rows = set(), set(), set()
+    for block in _blank_separated(lines):
+        block_seps = {index for index, line in block if _is_table_separator(line)}
+        if not block_seps:
+            continue
+        seps |= block_seps
+        heads |= {index - 1 for index in block_seps} & {index for index, _ in block}
+        rows |= {index for index, _ in block}
+    rows |= {index for index, line in enumerate(lines) if line.strip().startswith("|")}
     data, header_like = [], []
     for index, line in enumerate(lines):
-        if index in seps or not line.strip().startswith("|"):
+        if index in seps or index not in rows:
             continue
         (header_like if index in heads else data).append(line)
     return data, header_like
 
 
-def _is_metric_header(line: str) -> bool:
-    """이 행이 **기대한 열 이름**을 가진 지표 표 헤더인가 (ID 칸 뒤를 본다).
+def _is_exempt_header(line: str) -> bool:
+    """이 행을 4절 **전수** 계산에서 헤더로 빼 줄 것인가. 둘을 모두 만족해야 한다.
 
-    `_metric_header` 와 같은 자리를 같은 방식으로 읽는다 — 같은 사실에 술어가
-    둘이 되지 않게 한다.
+    1. **기대한 열 이름**을 가졌다 — ID 칸 뒤가 `_METRIC_COLUMNS` 와 순서까지 같다.
+       `_metric_header` 와 같은 자리를 같은 방식으로 읽는다 (같은 사실에 술어가
+       둘이 되지 않게). 열 이름이 다르면 헤더 자리라도 데이터로 센다 (5차 MUST-2).
+    2. **지표로 읽히지 않는다.** 읽히는 행까지 빼면 `read` 에는 있고 `counted` 에는
+       없어 **상쇄**가 생긴다 (6차 SHOULD-1): 둘째 표 헤더를
+       `| M3 | 지표 | 현재값 | … |` 로 쓰면 그 아래 어긋난 행의 미판독이 0 건이 됐다.
+       5차 SHOULD-2 와 같은 급의 도메인 어긋남이고, 불변식은 하나다 — **counted ⊇ read**.
     """
     cells = [c.strip() for c in line.strip().strip("|").split("|")]
-    return cells[1:] == list(_METRIC_COLUMNS)
+    return cells[1:] == list(_METRIC_COLUMNS) and not _METRIC_ROW_RE.match(line)
 
 
 def _unread_regions(doc: PlanDoc) -> list:
@@ -441,18 +483,17 @@ def _unread_metric_regions(doc: PlanDoc) -> list:
         lines = seg["text"].splitlines()
         read = [m for m, s in doc.metric_rows if s is seg]
         where = _segment_label(seg)
-        data, header_like = _table_rows(lines)
         if seg["num"] == 4:
-            # 헤더로 빼는 것은 **기대한 열 이름을 가진 행뿐**이다. 나머지 헤더 자리는
-            # 데이터 행으로 센다 — 둘째 표의 헤더 자리가 면죄부가 되지 않게 (MUST-2).
-            counted = data + [h for h in header_like if not _is_metric_header(h)]
+            data, header_like = _table_rows(lines)
+            counted = data + [h for h in header_like if not _is_exempt_header(h)]
             if len(counted) > len(read):
                 out.append((where, "미판독", len(counted) - len(read)))
             continue
-        # 4절 **밖**의 표에는 지킬 열 이름 계약이 없다. 그래서 '헤더처럼 생겼다' 가
-        # 면죄부가 될 수 없고, 헤더 자리 행도 '보인다' 판별에 넣는다 (MUST-2).
-        visible = set(data) | set(header_like)
-        looks = [l for l in lines if _METRIC_LIKE_RE.match(l) and l in visible]
+        # 4절 **밖**에는 지킬 열 이름 계약이 없다. 그래서 '헤더처럼 생겼다' 가
+        # 면죄부가 될 수 없고, 헤더 자리 행도 그대로 '보인다' 에 든다 (5차 MUST-2).
+        # 표 블록 소속을 따로 묻지 않는 이유: `_METRIC_LIKE_RE` 에 걸리는 줄은
+        # 구분선일 수 없고, 여기 규칙은 '표의 행' 이 아니라 '지표처럼 보인다' 다.
+        looks = [l for l in lines if _METRIC_LIKE_RE.match(l)]
         if len(looks) > len(read):
             out.append((where, "미판독", len(looks) - len(read)))
         if read:
@@ -462,21 +503,20 @@ def _unread_metric_regions(doc: PlanDoc) -> list:
 
 def _metric_header(doc: PlanDoc) -> list | None:
     """
-    4절 첫 표의 **열 이름**(ID 칸 뒤)을 돌려준다. 표가 없으면 None.
+    4절 **첫 표**의 열 이름(ID 칸 뒤)을 돌려준다. 헤더 자리가 없으면 None.
 
-    구분선 바로 윗줄이 헤더다. 칸을 위치로 읽으므로 이름이 어긋나면 값이
-    조용히 뒤바뀐다 — 읽어서 알 수 있는 사실이라 검사기가 본다.
+    칸을 **위치로** 읽으므로 이름이 어긋나면 현재값과 목표값이 조용히 뒤바뀐다 —
+    읽어서 알 수 있는 사실이라 검사기가 본다.
+
+    **분할은 `_table_rows` 하나를 쓴다** (결정 15 — 분할을 한 번만). 전 판은
+    구분선 판별을 여기에 또 적어서, 줄머리 `|` 없는 헤더에 대해 세는 쪽과 다른
+    답을 냈다 — 같은 사실에 술어가 둘이면 반드시 갈린다.
     """
-    lines = doc.section_text(4).splitlines()
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("|") and set(stripped) <= set("|-: ") and index:
-            above = lines[index - 1].strip()
-            if not above.startswith("|"):
-                return None
-            cells = [c.strip() for c in above.strip("|").split("|")]
-            return cells[1:]
-    return None
+    _data, header_like = _table_rows(doc.section_text(4).splitlines())
+    if not header_like:
+        return None
+    cells = [c.strip() for c in header_like[0].strip().strip("|").split("|")]
+    return cells[1:]
 
 
 def _check_front(checker: str, doc: PlanDoc) -> list:
@@ -519,7 +559,7 @@ def _check_partial_unread(checker: str, doc: PlanDoc) -> list:
     for where, _kind_of, count in _unread_metric_regions(doc):
         if _kind_of == "미판독":
             out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
-                              f"표의 데이터 행 {count}개를 지표로 읽지 못했다 — 행은 "
+                              f"표의 행 {count}개를 지표로 읽지 못했다 — 행은 "
                               "줄머리 `|` 로 시작하고 ID 칸이 `M<숫자>` 여야 한다"))
         else:
             out.append(_issue(checker, BLOCK, f"{doc.rel} :: {where}",
