@@ -194,6 +194,11 @@ project-root/
 │       ├── claude.gstack.auto.design.wiki/  #   ⓑ‴ 자율+디자인+wiki 변형 (F012 신설 — 외부 의존성 허용)
 │       ├── claude.gstack.auto.design.wiki.orch/  #   ⓑ⁗ 자율+디자인+wiki+orch 변형 (F013 신설 — 이종 에이전트 오케스트레이션 d-1)
 │       └── openai/           #   ⓒ Codex 호스트 변형 (.codex/ 구조)
+├── planning-harness/         # ★ 기획용 하네스 — **별개 하네스** (F044 / ADR-026)
+│   ├── CLAUDE.md             #   그 하네스의 루트 가이드 (`cd planning-harness` 로 쓴다)
+│   ├── .claude/              #   agents · commands · rubrics · bin/plan_lint.py
+│   ├── docs/product/         #   산출물 — <slug>-brief.md + 템플릿 README
+│   └── tests/                #   plan_lint 의 관측 (기준선·결함 도출·변이)
 ├── tests/                    # 테스트
 │   └── e2e/                  # E2E 테스트 스크립트 (Playwright — F008)
 │       └── _template.spec.ts # qa-browser 스크립트 템플릿 예시
@@ -202,27 +207,31 @@ project-root/
     └── design/               # 상세 설계 문서 (FNNN-*.md)
 ```
 
-> ### 🧭 `planning-harness/` — 함께 실려 온 **기획용 하네스**
+> **`planning-harness/` 는 변형이 아니라 별개 하네스다** — 개발용(`.claude/`)과 산출물·
+> 원장·게이트·역할이 전부 다르다 (문서 / 문서 자신 / `plan_lint.py` / PM→분석가).
+> **메인 리포에서는 여섯째 최상위 디렉토리**로 산다. 자세한 경계는 ADR-026 결정 13.
 >
-> 이 변형에는 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한 **별개 하네스**가
-> 같이 들어 있다. 개발용(`.claude/`)과 **산출물 · 원장 · 게이트 · 역할이 전부 다르다** —
-> 문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst.
+> **배포 사본은 템플릿 루트에 한 벌이다** — `src/harness_template/planning-harness/`
+> (ADR-026 결정 19-bis — 2026-12-03). 전 판(결정 19)은 활성 3 변형의
+> `harness/planning-harness/` 에 같은 내용을 두어 사본이 넷이었다. 기획 하네스를
+> 고칠 때마다 넷을 맞춰야 했고, 그 비용이 '변형만 가져가도 함께 받는다' 의 값어치보다
+> 크다는 판단이다 (사용자 지시). **대신 다운스트림의 가져오기가 두 단계가 된다** —
+> 변형 디렉토리와 `planning-harness/` 를 각각 가져간다. 템플릿 README 가 그렇게 안내한다.
 >
-> ```bash
-> cd planning-harness && claude          # 이 디렉토리에서 띄워야 그 하네스가 잡힌다
-> python3 .claude/bin/plan_lint.py check --strict
-> python3 -m unittest discover -s tests
-> ```
+> **메인 ↔ 템플릿 2 사본은 `tests/test_planning_mirror.py` 가 강제한다.** `LINT-CO` 가
+> 아니다 — `_co_collect` 는 사본을 **변형 루트 기준 상대경로**로 묶는데 템플릿 루트는
+> 어느 변형 루트에도 속하지 않고, MAIN 쪽에서는 중첩 리포라 `git ls-files` 에 잡히지
+> 않는다. 남은 MAIN 한 벌은 `shared`(≥2)에 못 들어 **비교가 일어나지 않는다**.
+> 그래서 `_SCOPE_REQUIRED` 의 `planning-harness/*` 네 줄을 지우고 가드를 테스트로
+> 옮겼다 — 남겨 두면 공유 0건 BLOCK 이 상시로 나고, 그것을 잠재우는 길이 제외를
+> 넓히는 것뿐이라 **가드가 아니라 소음**이 된다.
 >
-> 리포 루트에서 띄우면 개발 하네스가 잡힌다 — 커맨드·에이전트 발견 경로가
-> `$CLAUDE_PROJECT_DIR/.claude/` 라서다. **두 하네스를 한 세션에서 섞어 쓰지 않는다.**
+> 그래서 **기획 하네스를 고치면 2 사본을 같은 커밋에서 맞춘다.** 새 파일도 포함된다 —
+> 전 판에서는 사본이 1개인 새 파일을 `LINT-CO` 가 보지 못했는데, 이 테스트는 집합을
+> 양방향으로 비교하므로 누락·잉여·불일치가 전부 잡힌다 (실측 2026-12-03).
 >
-> 기획이 끝나면 개발 쪽 `/project:product-cycle` 이 이어받는다. 자세한 것은
-> `planning-harness/CLAUDE.md` 와 [설계 문서](./docs/design/F044-planning-harness.md),
-> [ADR-026](./docs/adr/ADR-026-planning-harness.md).
->
-> 안 쓸 거면 디렉토리째 두어도 **아무 일도 일어나지 않는다** — 개발 하네스의
-> `/project:handoff` 게이트가 기획 문서가 있을 때만 조건부로 부른다.
+> 다만 메인 `lint.py` 는 이 디렉토리의 **문서 내용은 판정하지 않는다** — 사본 동일성과
+> 거버넌스 연결(F044 · ADR-026)만 본다. 기획 문서의 정합은 `plan_lint.py` 몫이다.
 
 ---
 

@@ -1355,12 +1355,17 @@ _SCOPE_REQUIRED = {
     "docs/validation/": "검증 기록",
     "tests/": "테스트",
     "tests/e2e/": "Playwright E2E",
-    # 기획용 하네스 — 활성 3 변형에 실려 나가므로 사본이 넷이다 (ADR-026 결정 19).
-    # 등재하지 않으면 제외 규칙이 이 경로류를 통째로 지워도 조용하다.
-    "planning-harness/": "기획 하네스 루트 직속 (CLAUDE.md)",
-    "planning-harness/.claude/": "기획 하네스의 에이전트·커맨드·rubric·검사기",
-    "planning-harness/docs/": "기획 산출물 거처 (템플릿 README)",
-    "planning-harness/tests/": "기획 검사기의 3층 관측",
+    # 기획용 하네스는 **여기 없다** (ADR-026 결정 19-bis, 2026-12-03). 사본이 변형
+    # 안에서 템플릿 루트(`src/harness_template/planning-harness/`)로 나가면서 이
+    # 검사기의 사정권 밖이 됐다 — `_co_collect` 는 사본을 **변형 루트 기준 상대경로**
+    # 로 알아보는데, 템플릿 루트는 어느 변형 루트에도 속하지 않고 MAIN 쪽에서는
+    # 중첩 리포라 `git ls-files` 에 잡히지 않는다. MAIN 한 벌만 남으면 `shared`(≥2)
+    # 에 들지 못해 **비교 자체가 일어나지 않는다**.
+    #
+    # 그래서 네 줄을 지우는 대신 **가드를 옮겼다** — `tests/test_planning_mirror.py`
+    # 가 두 사본을 git 추적 목록에서 도출해 바이트로 비교한다. 여기 남겨 두면
+    # 공유 0건으로 BLOCK 이 상시로 나고, 그 BLOCK 을 잠재우는 유일한 길이
+    # 제외 규칙을 넓히는 것이라 **가드가 아니라 소음**이 된다.
 }
 
 

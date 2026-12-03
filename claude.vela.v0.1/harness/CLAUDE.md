@@ -4,44 +4,10 @@
 > **팀원 모두 이 파일을 읽고 프로젝트 시작 전 반드시 설정을 완료하세요.**
 >
 > 🤖 **이 작업 환경은 Autonomous Mode 입니다** (2026-06-02 적용).
-> auto+design+wiki+orch+hermes+pm+loop 전 스택을 담고 있습니다.
-> 작업 디렉토리 내부 액션은 prompt 없이 자율 진행.
+> 메인 `.claude/` 는 **`claude.loope` 변형과 정합** 상태입니다 (F021 승격, ADR-015 — 2026-08-02).
+> auto+design+wiki+orch+hermes+pm+loop 전 스택을 우리 자체 개발에 dogfood 합니다.
+> 작업 디렉토리 내부 액션은 prompt 없이 자율 진행, 인증·계정·외부 디렉토리는 사용자 명시 승인 필수.
 > 자세한 정책은 아래 **🤖 Autonomous Mode** 섹션 참조.
->
-> 🚀 **이 변형은 `claude.vela.v0.1` — 배포 단위 버전 계보입니다** (F032 / ADR-023).
-> `claude.loope`(SSOT) 를 복사해 만들고 **Atlassian 오버레이**를 얹은 배포 스냅샷입니다.
-> 앞으로 배포 단위 변형은 `claude.vela.v<major>.<minor>` 로 명명합니다 — 기능 서술
-> 이름(`.aif`·`.nem` 등)은 실험 축 격리용으로 그대로 유지하고 **개명하지 않습니다**.
->
-> ⚠️ **1:1 은 자동으로 유지되지 않습니다.** loope 가 앞서가면 이 스냅샷은 뒤처집니다
-> (실제로 09-10 ~ 09-30 사이에 ADR 2건·테스트 2건이 뒤처져 있었고 QA 가 잡았습니다).
-> 릴리스마다 아래로 확인하십시오 — **로컬 파일을 빼지 않으면 정상 차이까지 섞여**
-> 무엇이 누락인지 안 보입니다:
->
-> ```bash
-> diff -rq --exclude='__pycache__' --exclude='*.pyc' --exclude='state' \
->   --exclude='settings.json' --exclude='settings.local.json' --exclude='host.json' \
->   claude.loope/harness claude.vela.v0.1/harness
-> ```
->
-> 위 명령이 내는 **정상인 차이는 9줄**입니다 — Atlassian 오버레이 5
-> (`atlassian-targets.json`, `atlassian_map.py`, `commands/atlassian.md`,
-> `hooks/pre-atlassian-write-check.sh`, `skills/atlassian/`)
-> + `tests/test_atlassian_guard.py` · `tests/test_atlassian_map.py`
-> + `RELEASE.md` + 이 헤더가 있는 `CLAUDE.md`.
-> 그 밖의 차이는 전부 미러 누락입니다.
->
-> (`git ls-files` 로 세면 vela 전용 파일이 **9개**입니다 — 구성이 다릅니다:
-> 위 명령은 `--exclude='state'` 때문에 `.claude/state/atlassian/.gitkeep` 을 빼고
-> 내용이 다른 `CLAUDE.md` 를 넣는데, `ls-files` 는 그 반대입니다. `RELEASE.md` §2 참조.)
->
-> 🔗 **Atlassian 연동**: Jira 이슈를 `feature_list.json` 초안으로 가져오고(읽기),
-> ADR·체크포인트·판정을 Confluence·Jira 로 발행합니다(쓰기 — **승인 필요**).
-> **우리 리포가 SSOT**이고 Atlassian 은 발행 대상입니다 — 역반영하지 않습니다.
-> 공식 MCP 커넥터를 쓰므로 API 래퍼는 없고, **멱등성만** `atlassian_map.py` 가 담당합니다.
-> 허용 목록(`atlassian-targets.json`)에 **사람이 등재한 대상에만** 쓰고, 기본값은
-> 빈 목록 = 전면 거부입니다. 커넥터 미연결 시 안내만 하고 하네스는 정상 동작합니다.
-> → `/project:atlassian`
 
 ---
 
@@ -228,6 +194,11 @@ project-root/
 │       ├── claude.gstack.auto.design.wiki/  #   ⓑ‴ 자율+디자인+wiki 변형 (F012 신설 — 외부 의존성 허용)
 │       ├── claude.gstack.auto.design.wiki.orch/  #   ⓑ⁗ 자율+디자인+wiki+orch 변형 (F013 신설 — 이종 에이전트 오케스트레이션 d-1)
 │       └── openai/           #   ⓒ Codex 호스트 변형 (.codex/ 구조)
+├── planning-harness/         # ★ 기획용 하네스 — **별개 하네스** (F044 / ADR-026)
+│   ├── CLAUDE.md             #   그 하네스의 루트 가이드 (`cd planning-harness` 로 쓴다)
+│   ├── .claude/              #   agents · commands · rubrics · bin/plan_lint.py
+│   ├── docs/product/         #   산출물 — <slug>-brief.md + 템플릿 README
+│   └── tests/                #   plan_lint 의 관측 (기준선·결함 도출·변이)
 ├── tests/                    # 테스트
 │   └── e2e/                  # E2E 테스트 스크립트 (Playwright — F008)
 │       └── _template.spec.ts # qa-browser 스크립트 템플릿 예시
@@ -236,27 +207,31 @@ project-root/
     └── design/               # 상세 설계 문서 (FNNN-*.md)
 ```
 
-> ### 🧭 `planning-harness/` — 함께 실려 온 **기획용 하네스**
+> **`planning-harness/` 는 변형이 아니라 별개 하네스다** — 개발용(`.claude/`)과 산출물·
+> 원장·게이트·역할이 전부 다르다 (문서 / 문서 자신 / `plan_lint.py` / PM→분석가).
+> **메인 리포에서는 여섯째 최상위 디렉토리**로 산다. 자세한 경계는 ADR-026 결정 13.
 >
-> 이 변형에는 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한 **별개 하네스**가
-> 같이 들어 있다. 개발용(`.claude/`)과 **산출물 · 원장 · 게이트 · 역할이 전부 다르다** —
-> 문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst.
+> **배포 사본은 템플릿 루트에 한 벌이다** — `src/harness_template/planning-harness/`
+> (ADR-026 결정 19-bis — 2026-12-03). 전 판(결정 19)은 활성 3 변형의
+> `harness/planning-harness/` 에 같은 내용을 두어 사본이 넷이었다. 기획 하네스를
+> 고칠 때마다 넷을 맞춰야 했고, 그 비용이 '변형만 가져가도 함께 받는다' 의 값어치보다
+> 크다는 판단이다 (사용자 지시). **대신 다운스트림의 가져오기가 두 단계가 된다** —
+> 변형 디렉토리와 `planning-harness/` 를 각각 가져간다. 템플릿 README 가 그렇게 안내한다.
 >
-> ```bash
-> cd planning-harness && claude          # 이 디렉토리에서 띄워야 그 하네스가 잡힌다
-> python3 .claude/bin/plan_lint.py check --strict
-> python3 -m unittest discover -s tests
-> ```
+> **메인 ↔ 템플릿 2 사본은 `tests/test_planning_mirror.py` 가 강제한다.** `LINT-CO` 가
+> 아니다 — `_co_collect` 는 사본을 **변형 루트 기준 상대경로**로 묶는데 템플릿 루트는
+> 어느 변형 루트에도 속하지 않고, MAIN 쪽에서는 중첩 리포라 `git ls-files` 에 잡히지
+> 않는다. 남은 MAIN 한 벌은 `shared`(≥2)에 못 들어 **비교가 일어나지 않는다**.
+> 그래서 `_SCOPE_REQUIRED` 의 `planning-harness/*` 네 줄을 지우고 가드를 테스트로
+> 옮겼다 — 남겨 두면 공유 0건 BLOCK 이 상시로 나고, 그것을 잠재우는 길이 제외를
+> 넓히는 것뿐이라 **가드가 아니라 소음**이 된다.
 >
-> 리포 루트에서 띄우면 개발 하네스가 잡힌다 — 커맨드·에이전트 발견 경로가
-> `$CLAUDE_PROJECT_DIR/.claude/` 라서다. **두 하네스를 한 세션에서 섞어 쓰지 않는다.**
+> 그래서 **기획 하네스를 고치면 2 사본을 같은 커밋에서 맞춘다.** 새 파일도 포함된다 —
+> 전 판에서는 사본이 1개인 새 파일을 `LINT-CO` 가 보지 못했는데, 이 테스트는 집합을
+> 양방향으로 비교하므로 누락·잉여·불일치가 전부 잡힌다 (실측 2026-12-03).
 >
-> 기획이 끝나면 개발 쪽 `/project:product-cycle` 이 이어받는다. 자세한 것은
-> `planning-harness/CLAUDE.md` 와 [설계 문서](./docs/design/F044-planning-harness.md),
-> [ADR-026](./docs/adr/ADR-026-planning-harness.md).
->
-> 안 쓸 거면 디렉토리째 두어도 **아무 일도 일어나지 않는다** — 개발 하네스의
-> `/project:handoff` 게이트가 기획 문서가 있을 때만 조건부로 부른다.
+> 다만 메인 `lint.py` 는 이 디렉토리의 **문서 내용은 판정하지 않는다** — 사본 동일성과
+> 거버넌스 연결(F044 · ADR-026)만 본다. 기획 문서의 정합은 `plan_lint.py` 몫이다.
 
 ---
 
@@ -285,22 +260,44 @@ project-root/
 # 목록은 **손으로 적지 않는다** — 검사기가 비교하는 그 집합을 코드가 출력한다.
 rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files) \
   .claude/ src/harness_template/claude.loope/harness/.claude/
-# 하위 변형은 LINT-MR 오버레이 목록 기준으로 제외 미러
 ```
 
 > **왜 제외가 아니라 포함인가**: `--exclude` 패턴으로는 "git 이 추적하는 것만" 이라는
-> 경계를 **표현할 수 없다**. 위에 손으로 적혀 있던 6개 제외에는 `atlassian-targets.json`
-> 이 빠져 있어서, 그대로 돌리면 머신 로컬 **Atlassian 허용 목록이 loope 로 복사**된다
-> (3-C 철칙 위반). 포함 목록으로 바꾸면 rsync 가 복사하는 집합과 검사기가 비교하는
-> 집합이 **같은 하나**가 된다 (실측 83 = 83, 전엔 113 vs 83).
+> 경계를 **표현할 수 없다**. 그래서 전 판(제외 목록을 내던 서브커맨드)은 표만 읽고 검사기는
+> `표 ∩ git추적` 을 봐서 두 경계가 갈렸다 — 실측 rsync **113** vs 검사기 **83**,
+> 차집합 30건이 전부 gitignored(`sessions.db`·`verify-loop/*.json`·`.F0xx.lock` 등).
+> 포함 목록으로 바꾸니 83 = 83 이다. 소비자가 둘이어도 경계는 하나다.
+>
+> 그 전엔 목록이 아예 손으로 적혀 있었고 **코드와 달랐다** — `atlassian-targets.json`
+> 제외가 빠져 있어서, 그대로 돌리면 머신 로컬 **Atlassian 허용 목록이 loope 로 복사**된다
+> (3-C 철칙 위반). 같은 사실의 사본이 셋이었고 셋이 서로 달랐다.
 >
 > `--delete` 는 쓰지 않는다. loope 에만 있는 파일은 `check_ssot` 이 BLOCK 으로 잡는다.
+
+> ### ⚠️ 하위 변형에 **일괄 복사(rsync·cp)를 쓰지 않는다**
+>
+> 오버레이는 **파일로도, 내용으로도** 존재한다 (ADR-015 결정 5). 일괄 복사는 파일 단위
+> 제외만 지키고 **공유 파일 안의 변형군별 문단**을 뭉갠다. 2026-10-19 에 `reviewer.md` 를
+> 그렇게 복사해 ① loop 서술이 비-loop 변형 5곳에 누수 ② 동결 baseline 덮어쓰기
+> ③ aif 2 사본의 의도된 차이 소실이 한 번에 났고, 그때 `lint --strict` 는 **0 BLOCK** 이었다.
+>
+> | 미러할 것 | 방법 |
+> |---|---|
+> | 전 변형 동일 파일 (축 ∅) | 복사해도 된다 |
+> | **내용 오버레이 보유 파일** (`lint.py` 의 `_CONTENT_OVERLAY_AXES` — `reviewer.md`·`qa.md`·`coding-standards.md`·`retro.md`·`verify-loop.md`·SKILL 류·`cycle_driver.py` 등) | **복사 금지.** 같은 **삽입/치환**을 변형군마다 적용한다 |
+> | 동결 (`claude/`·`openai/`) | 손대지 않는다. Karpathy 동기화만 예외이고 `freeze-manifest.json` 을 **같은 커밋에서** 갱신한다 |
+>
+> 미러 뒤 `python3 .claude/bin/lint.py check --only=LINT-CO,LINT-FREEZE,LINT-SSOT,LINT-MR --strict`
+> 로 확인한다. 어느 파일이 내용 오버레이인지는 외우지 말고 `_CONTENT_OVERLAY_AXES` 를 본다.
 
 > **F020 meta-dev 오버레이는 폐기** — F021 전면 승격(main≡loope, ADR-015)에 흡수됨.
 
 **`claude/` (baseline)은 의도적으로 동결**: Phase 0 (F001 시작 전) 스냅샷.
 변경 금지. 신규 phase는 `claude.gstack/`에만 반영.
 > **예외**: Karpathy 4원칙(Think Before Coding / Simplicity First / Surgical Changes / Goal-Driven Execution) 같은 phase-agnostic 보편 디시플린은 baseline에도 동기화한다.
+> **단 `.claude/freeze-manifest.json` 의 해시·사유를 같은 커밋에서 갱신**해야 통과한다
+> (`LINT-FREEZE`). 그 한 줄이 diff 에 남아 리뷰에서 보인다 — `regenerate` 서브커맨드는
+> 의도적으로 없다 (만드는 순간 검사기가 공회전한다).
 
 **`openai/` 변형**: F006 세션 2에서 수동 생성된 정적 산출물 (Codex 호스트용 .codex/ 구조).
 직접 손대지 말 것 — codex 어댑터가 실구현되는 후속 phase에서 render-skills로 자동 재생성 가능해진다.
@@ -975,6 +972,11 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 - (localllm.aif 만) `tests/judge_variance.py` + `docs/poc/measurements/10-aif-judgment.md` (실측)
 
 **모델 축 분기 변형** (F030 신설 — 오버레이가 아니라 **모델만 다른 형제**):
+> ⚠️ **2026-10-23 정정**: "모델만 다르다" 는 **현재 사실이 아니다.** 실측상
+> `localllm.nem` 에만 있는 파일이 3건이다 — `.claude/policy/qa.md` ·
+> `.claude/policy/reviewer.md` · `tests/finetune_readiness.sh`. 셋 다 어느
+> `_*_OVERLAY_FILES` 에도 없어 LINT-MR 이 지키지 못한다. 이 셋이 nem 오버레이면
+> 등재하고 아니면 정리한다 — **존재 축 가드(F038)** 가 처분한다.
 - `localllm.nem/` — `nemotron-3-nano:30b` 단일 (전 9 역할). 후속 `localllm.gem/` = gemma 기반
 - 부모 `localllm/` 은 qwen2.5 2 티어로 **그대로 유지** — 대조군이 사라지면 측정 01~09 가 해석 불가가 된다
 - **추론 모델 관문** (ADR-021): nemotron·gemma 는 도구 호출 **전에** 추론 토큰을 쓴다. 전역 설정에
@@ -998,6 +1000,8 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
   **우리 리포가 SSOT**, Atlassian 은 발행 대상 — 역반영 금지. 발행은 **PR 과 같은 승인 층위**
 
 회귀 방지: `lint.py check --only=LINT-SSOT` (main ≡ loope 내용 정합, ADR-015)
++ `--only=LINT-CO` (**내용** 오버레이 — 공유 파일 안의 변형군별 사본, ADR-015 결정 5)
++ `--only=LINT-FREEZE` (동결 스냅샷 불변 — baseline·openai, ADR-015 결정 6)
 + `--only=LINT-MR` (변형 오버레이 격리 — **파일** 단위) 로 자동 가드.
 규칙 번호·개수는 적지 않는다 (세려면 `grep -c "MR-[0-9]*:" .claude/bin/lint.py`) — 적어 둔 번호가 세 번 낡았다.
 

@@ -3,44 +3,11 @@
 > 이 파일은 Claude Code가 이 프로젝트를 이해하고 올바르게 작동하기 위한 핵심 가이드입니다.
 > **팀원 모두 이 파일을 읽고 프로젝트 시작 전 반드시 설정을 완료하세요.**
 >
-> 🤖 **이 작업 환경은 Autonomous Mode + OpenCode(로컬 LLM) 입니다** (d-2 — F015/F023).
-> 이 변형은 Claude Code 가 아니라 **OpenCode + 로컬 LLM(Ollama)** 으로 하네스를 구동한다.
-> 구성은 **claude.loope 계보** (auto+design+wiki+orch+hermes+pm+loop, F023 승격 — ADR-017)
-> + d-2 오버레이 (.opencode/ 런타임 + opencode.py 어댑터 + docs/poc 측정).
-> 작업 디렉토리 내부 액션은 자율 진행, 인증·계정·외부 디렉토리는 사용자 명시 승인 필수.
-> **로컬 모델 등급**: 생성형 역할 14B / 판정·오케스트레이션 32B+ — docs/poc/MODEL-GRADES.md 참조.
-> OpenCode 진입 컨텍스트는 `.opencode/AGENTS.md` (이 파일의 요약 + 4대 차이).
-
----
-
-## 🖥️ localllm 변형 특이사항 (d-2)
-
-| 항목 | Claude Code 하네스 | 이 변형 (OpenCode + 로컬 LLM) |
-|---|---|---|
-| 호스트 | claude-code | **opencode** (`.claude/host.json`) |
-| 에이전트 정의 | `.claude/agents/*.md` | 좌동 = 소스. `.opencode/agent/*.md` 는 **render-agents 산출물** (수동 편집 금지) |
-| 커맨드 | `.claude/commands/*.md` | 좌동 = 소스. `.opencode/commands/*.md` 는 **render-commands 산출물** |
-| 모델 | fable/opus 별칭 (frontmatter) | `opencode run --model ollama/<model>` 또는 opencode.jsonc — **frontmatter model 은 드롭됨** |
-| 판정(judge) 역할 | reviewer/qa = fable | **32B+ 필수** (14B 는 검증형 다홉 추론 불안정 — 측정 04) |
-| 진입 컨텍스트 | CLAUDE.md | `.opencode/AGENTS.md` |
-
-```bash
-# 환경 설정 (전역 설치 — autonomous #3-B 승인 필요)
-bash .claude/bin/opencode-setup.sh
-# 에이전트/커맨드 변환 (에이전트·커맨드 정의 수정 후 재실행)
-HARNESS_AGENT_TYPE=opencode python3 .claude/bin/host.py render-agents
-HARNESS_AGENT_TYPE=opencode python3 .claude/bin/host.py render-commands
-# 단일 역할 직접 호출 (생성형 — 14B)
-opencode run --agent developer --model ollama/qwen2.5:14b-instruct-q8_0 "<요청>"
-# 판정·오케스트레이션 (32B+)
-opencode run --agent reviewer --model ollama/qwen2.5:32b-instruct-q4_K_M "<요청>"
-# 무인 사이클 (결정론 supervisor — F025/ADR-018)
-python3 .claude/bin/cycle_driver.py run F0XX --test-cmd "<테스트 명령>" --expect PASS --files <파일들>
-```
-
-> **Loop 2 × 로컬 LLM 시너지 (F023)**: verify-loop 의 **결정론 grader 우선** 원칙이 로컬 LLM 의
-> 검증 약점을 구조적으로 보완한다 — lint/design-review/qa-browser/test 는 stdlib 스크립트라
-> 모델 무관 100% 신뢰. judge(reviewer/qa) 판정만 32B 로 올리면 된다.
+> 🤖 **이 작업 환경은 Autonomous Mode 입니다** (2026-06-02 적용).
+> 메인 `.claude/` 는 **`claude.loope` 변형과 정합** 상태입니다 (F021 승격, ADR-015 — 2026-08-02).
+> auto+design+wiki+orch+hermes+pm+loop 전 스택을 우리 자체 개발에 dogfood 합니다.
+> 작업 디렉토리 내부 액션은 prompt 없이 자율 진행, 인증·계정·외부 디렉토리는 사용자 명시 승인 필수.
+> 자세한 정책은 아래 **🤖 Autonomous Mode** 섹션 참조.
 
 ---
 
@@ -66,17 +33,59 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 
 ### 규칙 #3 — 사용자 승인 필수 경계 (2026-09-17 갱신)
 
-승인이 필요한 것은 **둘뿐**이다 — 나머지는 전부 자율 진행한다:
+승인이 필요한 것은 **셋뿐**이다 — 나머지는 전부 자율 진행한다:
 
 | 경계 | 대상 | 이유 |
 |---|---|---|
 | **3-A 삭제** | `rm` / `rmdir` / `unlink` / `shred` / `git clean` / `trash` / `find … -delete` | 비가역이고, 잘못 지우면 복구가 불가능하다 |
 | **3-B PR 생성·병합** | `gh pr create` / `gh pr merge` | 외부에 공개되고 팀에 알림이 간다 |
+| **3-C Confluence·Jira 쓰기·삭제** | Atlassian 커넥터의 **변경** 도구 전부 — `createConfluencePage` / `updateConfluencePage` / 코멘트 생성 2종 / `createJiraIssue` / `editJiraIssue` / `addCommentToJiraIssue` / `addWorklogToJiraIssue` / `transitionJiraIssue` / `createIssueLink` / Compass 생성 3종 / `addTeamworkGraphContext` | 팀이 보는 기록을 바꾼다. 되돌려도 알림·이력은 남는다 (ADR-023 "발행은 PR 과 같은 승인 층위") |
+
+> **조회는 자동**이다 — `getConfluencePage` / `getPagesInConfluenceSpace` / `searchConfluenceUsingCql` /
+> `getJiraIssue` / `searchJiraIssuesUsingJql` / `getVisibleJiraProjects` / `fetch` / `search` 등
+> read-only 도구는 승인 없이 쓴다. 읽기까지 막으면 조사가 매번 끊긴다.
 
 `permissions.ask` 에 위 패턴을 등재해 자동 허용을 오버라이드한다 (precedence: deny > ask > allow).
 `rm -rf /`·`~`·`$HOME` 류는 `deny` 로 **완전 차단**한다.
 
+> **변형별 적용**: 3-A·3-B 는 자율 변형 전부. 3-C 는 Atlassian 커넥터를 쓰는
+> **vela 계열에만** 등재한다 — LINT-MR-15 의 오버레이 격리를 설정에서도 지킨다
+> (커넥터가 없는 변형에 규칙만 넣으면 영영 매칭되지 않는 죽은 설정이 된다).
 
+> ### 3-C 철칙 — **허락한 대상에만 쓴다** (2026-09-28, 사용자 지시)
+>
+> `permissions.ask` 는 **호출마다 사람에게 묻지만 대상을 제한하지 않는다.** 긴 자율
+> 작업 끝의 승인 피로 한 번이면 엉뚱한 스페이스에 발행되고, 되돌려도 알림·이력은 남는다.
+> 그래서 층을 하나 더 둔다:
+>
+> | 층 | 무엇을 막는가 | 어디서 |
+> |---|---|---|
+> | `permissions.ask` | **이 호출을 해도 되는가** (사람 승인) | settings.json |
+> | **허용 목록** | **이 대상에 써도 되는가** (기계 차단) | `.claude/atlassian-targets.json` |
+> | PreToolUse 훅 | 위 목록을 **실제로 강제** | `pre-atlassian-write-check.sh` |
+>
+> - 허용 목록이 **없거나·비었거나·손상이면 전면 거부**한다 (fail-closed). 배포 기본값은 빈 목록이다.
+> - 호출에서 **대상을 판별하지 못해도 거부**한다 — 숫자 `pageId` 만 주는 호출은 막힌다.
+>   스페이스 키 / 이슈 키(`PROJ-123`)로 부르거나, 먼저 조회해서 키를 확인한다.
+> - 허용과 비허용이 **섞이면 거부**한다. 부분 통과는 없다.
+> - **허용 목록에 넣는 것은 사람의 결정이다.** 에이전트가 스스로 추가하지 않는다.
+>
+> **왜 훅이어야 하는가**: MCP 도구 호출은 모델 → 커넥터로 **곧장** 간다. `atlassian_map.py` 는
+> 그 경로에 없으므로 파이썬 코드로는 아무것도 막지 못한다 — 규칙 #1 이 경고하는 바로 그 간극이다.
+> PreToolUse 훅만이 실제 차단 지점이고, 그래서 `tests/test_atlassian_guard.py` 는 훅을 직접 태운다.
+
+> **이전 정책과의 차이**: 계정·인증(`sudo`, `gh auth login`), 외부 디렉토리 접근, 시스템 패키지
+> 설치, `git push` 는 **더 이상 승인을 요구하지 않는다**. 장시간 자율 작업이 프롬프트로 끊기는
+> 비용이 그 보호막의 값어치보다 크다는 판단이다 (사용자 지시).
+
+선언 규칙이 못 잡는 삭제 경로(예: `python3` 스크립트 내 삭제, 복합 명령)는 에이전트가
+**행동 규칙으로 삭제 전 확인**한다. 실제로 복합 명령(`rm … ; mkdir …`)은 패턴 매칭을
+빠져나가므로, 삭제가 필요하면 **새 디렉토리를 쓰는 쪽을 먼저 검토**한다.
+
+강제 메커니즘:
+- `permissions.ask` — 선언적 차단 (1차)
+- `pre-bash-auto-boundary-check.sh` 훅 — 패턴 매칭 (2차)
+- Gatekeeper 에이전트 — 컨텍스트 기반 판정 (모호 케이스)
 
 ### Autonomous Mode 비활성화 시
 `.claude/settings.json` 의 `permissions.allow` 에서 wildcard 제거 + autonomous 훅 wiring 제거.
@@ -185,6 +194,11 @@ project-root/
 │       ├── claude.gstack.auto.design.wiki/  #   ⓑ‴ 자율+디자인+wiki 변형 (F012 신설 — 외부 의존성 허용)
 │       ├── claude.gstack.auto.design.wiki.orch/  #   ⓑ⁗ 자율+디자인+wiki+orch 변형 (F013 신설 — 이종 에이전트 오케스트레이션 d-1)
 │       └── openai/           #   ⓒ Codex 호스트 변형 (.codex/ 구조)
+├── planning-harness/         # ★ 기획용 하네스 — **별개 하네스** (F044 / ADR-026)
+│   ├── CLAUDE.md             #   그 하네스의 루트 가이드 (`cd planning-harness` 로 쓴다)
+│   ├── .claude/              #   agents · commands · rubrics · bin/plan_lint.py
+│   ├── docs/product/         #   산출물 — <slug>-brief.md + 템플릿 README
+│   └── tests/                #   plan_lint 의 관측 (기준선·결함 도출·변이)
 ├── tests/                    # 테스트
 │   └── e2e/                  # E2E 테스트 스크립트 (Playwright — F008)
 │       └── _template.spec.ts # qa-browser 스크립트 템플릿 예시
@@ -193,27 +207,31 @@ project-root/
     └── design/               # 상세 설계 문서 (FNNN-*.md)
 ```
 
-> ### 🧭 `planning-harness/` — 함께 실려 온 **기획용 하네스**
+> **`planning-harness/` 는 변형이 아니라 별개 하네스다** — 개발용(`.claude/`)과 산출물·
+> 원장·게이트·역할이 전부 다르다 (문서 / 문서 자신 / `plan_lint.py` / PM→분석가).
+> **메인 리포에서는 여섯째 최상위 디렉토리**로 산다. 자세한 경계는 ADR-026 결정 13.
 >
-> 이 변형에는 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한 **별개 하네스**가
-> 같이 들어 있다. 개발용(`.claude/`)과 **산출물 · 원장 · 게이트 · 역할이 전부 다르다** —
-> 문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst.
+> **배포 사본은 템플릿 루트에 한 벌이다** — `src/harness_template/planning-harness/`
+> (ADR-026 결정 19-bis — 2026-12-03). 전 판(결정 19)은 활성 3 변형의
+> `harness/planning-harness/` 에 같은 내용을 두어 사본이 넷이었다. 기획 하네스를
+> 고칠 때마다 넷을 맞춰야 했고, 그 비용이 '변형만 가져가도 함께 받는다' 의 값어치보다
+> 크다는 판단이다 (사용자 지시). **대신 다운스트림의 가져오기가 두 단계가 된다** —
+> 변형 디렉토리와 `planning-harness/` 를 각각 가져간다. 템플릿 README 가 그렇게 안내한다.
 >
-> ```bash
-> cd planning-harness && claude          # 이 디렉토리에서 띄워야 그 하네스가 잡힌다
-> python3 .claude/bin/plan_lint.py check --strict
-> python3 -m unittest discover -s tests
-> ```
+> **메인 ↔ 템플릿 2 사본은 `tests/test_planning_mirror.py` 가 강제한다.** `LINT-CO` 가
+> 아니다 — `_co_collect` 는 사본을 **변형 루트 기준 상대경로**로 묶는데 템플릿 루트는
+> 어느 변형 루트에도 속하지 않고, MAIN 쪽에서는 중첩 리포라 `git ls-files` 에 잡히지
+> 않는다. 남은 MAIN 한 벌은 `shared`(≥2)에 못 들어 **비교가 일어나지 않는다**.
+> 그래서 `_SCOPE_REQUIRED` 의 `planning-harness/*` 네 줄을 지우고 가드를 테스트로
+> 옮겼다 — 남겨 두면 공유 0건 BLOCK 이 상시로 나고, 그것을 잠재우는 길이 제외를
+> 넓히는 것뿐이라 **가드가 아니라 소음**이 된다.
 >
-> 리포 루트에서 띄우면 개발 하네스가 잡힌다 — 커맨드·에이전트 발견 경로가
-> `$CLAUDE_PROJECT_DIR/.claude/` 라서다. **두 하네스를 한 세션에서 섞어 쓰지 않는다.**
+> 그래서 **기획 하네스를 고치면 2 사본을 같은 커밋에서 맞춘다.** 새 파일도 포함된다 —
+> 전 판에서는 사본이 1개인 새 파일을 `LINT-CO` 가 보지 못했는데, 이 테스트는 집합을
+> 양방향으로 비교하므로 누락·잉여·불일치가 전부 잡힌다 (실측 2026-12-03).
 >
-> 기획이 끝나면 개발 쪽 `/project:product-cycle` 이 이어받는다. 자세한 것은
-> `planning-harness/CLAUDE.md` 와 [설계 문서](./docs/design/F044-planning-harness.md),
-> [ADR-026](./docs/adr/ADR-026-planning-harness.md).
->
-> 안 쓸 거면 디렉토리째 두어도 **아무 일도 일어나지 않는다** — 개발 하네스의
-> `/project:handoff` 게이트가 기획 문서가 있을 때만 조건부로 부른다.
+> 다만 메인 `lint.py` 는 이 디렉토리의 **문서 내용은 판정하지 않는다** — 사본 동일성과
+> 거버넌스 연결(F044 · ADR-026)만 본다. 기획 문서의 정합은 `plan_lint.py` 몫이다.
 
 ---
 
@@ -242,22 +260,44 @@ project-root/
 # 목록은 **손으로 적지 않는다** — 검사기가 비교하는 그 집합을 코드가 출력한다.
 rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files) \
   .claude/ src/harness_template/claude.loope/harness/.claude/
-# 하위 변형은 LINT-MR 오버레이 목록 기준으로 제외 미러
 ```
 
 > **왜 제외가 아니라 포함인가**: `--exclude` 패턴으로는 "git 이 추적하는 것만" 이라는
-> 경계를 **표현할 수 없다**. 위에 손으로 적혀 있던 6개 제외에는 `atlassian-targets.json`
-> 이 빠져 있어서, 그대로 돌리면 머신 로컬 **Atlassian 허용 목록이 loope 로 복사**된다
-> (3-C 철칙 위반). 포함 목록으로 바꾸면 rsync 가 복사하는 집합과 검사기가 비교하는
-> 집합이 **같은 하나**가 된다 (실측 83 = 83, 전엔 113 vs 83).
+> 경계를 **표현할 수 없다**. 그래서 전 판(제외 목록을 내던 서브커맨드)은 표만 읽고 검사기는
+> `표 ∩ git추적` 을 봐서 두 경계가 갈렸다 — 실측 rsync **113** vs 검사기 **83**,
+> 차집합 30건이 전부 gitignored(`sessions.db`·`verify-loop/*.json`·`.F0xx.lock` 등).
+> 포함 목록으로 바꾸니 83 = 83 이다. 소비자가 둘이어도 경계는 하나다.
+>
+> 그 전엔 목록이 아예 손으로 적혀 있었고 **코드와 달랐다** — `atlassian-targets.json`
+> 제외가 빠져 있어서, 그대로 돌리면 머신 로컬 **Atlassian 허용 목록이 loope 로 복사**된다
+> (3-C 철칙 위반). 같은 사실의 사본이 셋이었고 셋이 서로 달랐다.
 >
 > `--delete` 는 쓰지 않는다. loope 에만 있는 파일은 `check_ssot` 이 BLOCK 으로 잡는다.
+
+> ### ⚠️ 하위 변형에 **일괄 복사(rsync·cp)를 쓰지 않는다**
+>
+> 오버레이는 **파일로도, 내용으로도** 존재한다 (ADR-015 결정 5). 일괄 복사는 파일 단위
+> 제외만 지키고 **공유 파일 안의 변형군별 문단**을 뭉갠다. 2026-10-19 에 `reviewer.md` 를
+> 그렇게 복사해 ① loop 서술이 비-loop 변형 5곳에 누수 ② 동결 baseline 덮어쓰기
+> ③ aif 2 사본의 의도된 차이 소실이 한 번에 났고, 그때 `lint --strict` 는 **0 BLOCK** 이었다.
+>
+> | 미러할 것 | 방법 |
+> |---|---|
+> | 전 변형 동일 파일 (축 ∅) | 복사해도 된다 |
+> | **내용 오버레이 보유 파일** (`lint.py` 의 `_CONTENT_OVERLAY_AXES` — `reviewer.md`·`qa.md`·`coding-standards.md`·`retro.md`·`verify-loop.md`·SKILL 류·`cycle_driver.py` 등) | **복사 금지.** 같은 **삽입/치환**을 변형군마다 적용한다 |
+> | 동결 (`claude/`·`openai/`) | 손대지 않는다. Karpathy 동기화만 예외이고 `freeze-manifest.json` 을 **같은 커밋에서** 갱신한다 |
+>
+> 미러 뒤 `python3 .claude/bin/lint.py check --only=LINT-CO,LINT-FREEZE,LINT-SSOT,LINT-MR --strict`
+> 로 확인한다. 어느 파일이 내용 오버레이인지는 외우지 말고 `_CONTENT_OVERLAY_AXES` 를 본다.
 
 > **F020 meta-dev 오버레이는 폐기** — F021 전면 승격(main≡loope, ADR-015)에 흡수됨.
 
 **`claude/` (baseline)은 의도적으로 동결**: Phase 0 (F001 시작 전) 스냅샷.
 변경 금지. 신규 phase는 `claude.gstack/`에만 반영.
 > **예외**: Karpathy 4원칙(Think Before Coding / Simplicity First / Surgical Changes / Goal-Driven Execution) 같은 phase-agnostic 보편 디시플린은 baseline에도 동기화한다.
+> **단 `.claude/freeze-manifest.json` 의 해시·사유를 같은 커밋에서 갱신**해야 통과한다
+> (`LINT-FREEZE`). 그 한 줄이 diff 에 남아 리뷰에서 보인다 — `regenerate` 서브커맨드는
+> 의도적으로 없다 (만드는 순간 검사기가 공회전한다).
 
 **`openai/` 변형**: F006 세션 2에서 수동 생성된 정적 산출물 (Codex 호스트용 .codex/ 구조).
 직접 손대지 말 것 — codex 어댑터가 실구현되는 후속 phase에서 render-skills로 자동 재생성 가능해진다.
@@ -487,6 +527,28 @@ python3 .claude/bin/autoresearch.py promote exp-003 --yes  # 하네스 본체 �
 **호출 기준**: 스위트 재현율이 낮은 시나리오의 원인이 모델의 *작업 방식*으로 보일 때 / 유휴
 시간에 로컬 GPU 를 개선 실험에 쓰고 싶을 때. 실험 1건은 스위트를 2회 돌리므로 비싸다 —
 해당 없으면 호출하지 않는다.
+
+---
+
+### 항목형 rubric 판정 (Phase 17 — F028, aif 변형 전용)
+
+> **사용 가능 변형**: `claude.aif` / `localllm.aif` 만 (ADR-020 결정 1). 전체 적용은 부모와의
+> 차이를 구별할 수 없게 만들므로 전용 변형에 격리한다. RLAIF/CAI 문헌의 판정 설계 규율 이식.
+
+```
+python3 .claude/bin/aif_judge.py plan code-review --target src/x.py --repeats 3  # 판정 프롬프트
+python3 .claude/bin/aif_judge.py record code-review --run F001-r1 --file j1.txt  # 검증·저장
+python3 .claude/bin/aif_judge.py aggregate F001-r1                              # 앙상블 집계
+python3 .claude/bin/aif_judge.py compare code-review --a before.py --b after.py  # 순서 교대
+python3 .claude/bin/aif_judge.py auto code-review --target src/x.py --run r1     # 로컬 LLM 전용
+```
+
+judge 에게 종합 판단이 아니라 **항목별 met/unmet/na + 증거**를 요구한다. `met` 인데 `파일:행`
+이나 인용이 없으면 그 항목은 무효(UNCERTAIN)이고, N회 판정의 표가 갈리면 **억지로 정하지 않고
+에스컬레이션**한다. 산문형 rubric 은 사람이 읽는 기준으로 그대로 남는다 (교체 아님).
+
+**호출 기준**: judge 판정의 재현성이 낮을 때 / 판정자가 약한 모델일 때 / 통과 여부가 중요한
+게이트일 때. 판정 호출이 N배로 늘어나므로 그 외에는 산문형 rubric + verify-loop 로 충분하다.
 
 ---
 
@@ -793,7 +855,10 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 
 ---
 
-## 🪞 메인 ↔ 변형 미러 정책 (12 변형 계보 — **활성 2**)
+## 🪞 메인 ↔ 변형 미러 정책 (16 변형 계보 — **활성 3**)
+
+> **상태** 열이 2026-10-23 축소의 결과다. `deprecated` 행은 `src/harness_template/deprecated/` 에 **이동해 있고**, 거버넌스 검사기는 보지 않는다.
+> 행을 지우지 않는 이유는 ADR·측정 문서가 이 이름들로 참조하기 때문이다.
 
 | 변형 | 상태 | 미러 정책 | 자율 | 디자인 | wiki | orch | 외부 의존성 |
 |---|:-:|---|:-:|:-:|:-:|:-:|:-:|
@@ -808,6 +873,10 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 | **ⓑ⁷ `claude.productmgr/`** (PM 주도 통합 SDLC) | deprecated | hermes 변형 1:1 + pm 오버레이 (product-manager + product-cycle) | ✅ | ✅ | ✅ | ✅ | **허용** (hermes 상속, pm 오버레이는 stdlib/문서) |
 | **ⓑ⁸ `claude.productnw/`** (분산 멀티팀 컨소시엄, d-3) | deprecated | productmgr 변형 1:1 + nw 오버레이 (consortium 계약/로스터/큐 + Slack 게이트웨이 실구현) | ✅ | ✅ | ✅ | ✅ | **허용** (productmgr 상속, nw 오버레이는 stdlib/문서) |
 | **ⓑ⁹ `claude.loope/`** ★ (loop engineering — Loop 2+4) | **활성** | **메인과 1:1 (SSOT, F021/ADR-015)** — loop 오버레이(verify_loop+hill_climb+rubrics) 보유 | ✅ | ✅ | ✅ | ✅ | **허용** (productmgr 상속, loop 오버레이는 stdlib/문서) |
+| **ⓑ¹⁰ `claude.aif/`** (판정 설계 — RLAIF/CAI 규율) | deprecated | loope 1:1 + aif 오버레이 (항목형 rubric + 증거강제 + 앙상블 + UNCERTAIN) | ✅ | ✅ | ✅ | ✅ | **허용** (loope 상속, aif 오버레이는 stdlib/문서) |
+| **ⓑ¹¹ `localllm.aif/`** (d-2 + 판정 설계) | deprecated | localllm 1:1 + aif 오버레이 — **A/B 수치 비교가 가능한 유일한 aif 변형** | ✅ | ✅ | ✅ | ✅ | **허용** (localllm 상속) |
+| **ⓑ¹² `localllm.nem/`** (d-2 + nemotron) | deprecated | localllm 1:1 + 모델 축만 교체 — `nemotron-3-nano:30b` 단일, 추론 예산 자동 등재 | ✅ | ✅ | ✅ | ✅ | **허용** (localllm 상속) |
+| **ⓑ¹³ `claude.vela.v0.1/`** ★ (배포 단위 — vela 계보) | **활성** | loope 1:1 + **Atlassian 오버레이** (Jira·Confluence 연동, 공식 MCP + 멱등성 코드) | ✅ | ✅ | ✅ | ✅ | **허용** (loope 상속 + Atlassian MCP) |
 | ⓒ `openai/.codex/` (codex stub) | deprecated | 정적, Karpathy 만 | ❌ | ❌ | ❌ | ❌ | 0 |
 
 > **claude.loope 변형 (F020)**: productmgr 변형 복사 + loop 오버레이 (ADR-014). LangChain
@@ -895,7 +964,44 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 - `.claude/rubrics/{code-review,qa-acceptance}.md` (명시 rubric)
 - `.claude/commands/verify-loop.md`, `.claude/state/verify-loop/` (루프 상태)
 
+**aif(판정 설계) 오버레이** (claude.aif + localllm.aif 에만 — F028 신설):
+- `.claude/bin/aif_judge.py` (항목형 rubric 판정 — 증거 검증 + 앙상블 + UNCERTAIN, stdlib)
+- `.claude/rubrics/{_items-schema,code-review.items,qa-acceptance.items}.md` (RaR 형식 채점표)
+- `.claude/commands/aif-judge.md`, `.claude/state/aif/` (판정 기록)
+- (localllm.aif 만) `cycle_driver` 의 `_aif_findings` — 항목형 앙상블 결과를 judge 입력에 주입
+- (localllm.aif 만) `tests/judge_variance.py` + `docs/poc/measurements/10-aif-judgment.md` (실측)
+
+**모델 축 분기 변형** (F030 신설 — 오버레이가 아니라 **모델만 다른 형제**):
+> ⚠️ **2026-10-23 정정**: "모델만 다르다" 는 **현재 사실이 아니다.** 실측상
+> `localllm.nem` 에만 있는 파일이 3건이다 — `.claude/policy/qa.md` ·
+> `.claude/policy/reviewer.md` · `tests/finetune_readiness.sh`. 셋 다 어느
+> `_*_OVERLAY_FILES` 에도 없어 LINT-MR 이 지키지 못한다. 이 셋이 nem 오버레이면
+> 등재하고 아니면 정리한다 — **존재 축 가드(F038)** 가 처분한다.
+- `localllm.nem/` — `nemotron-3-nano:30b` 단일 (전 9 역할). 후속 `localllm.gem/` = gemma 기반
+- 부모 `localllm/` 은 qwen2.5 2 티어로 **그대로 유지** — 대조군이 사라지면 측정 01~09 가 해석 불가가 된다
+- **추론 모델 관문** (ADR-021): nemotron·gemma 는 도구 호출 **전에** 추론 토큰을 쓴다. 전역 설정에
+  `limit: {context, output}` 이 없으면 추론 중간에 잘려 도구 호출이 **0건**이 된다 (`finish=length`).
+  `opencode-setup.sh` 가 등재·보정을 자동 처리. `limit` 은 두 필드를 **모두** 요구 — 하나만 넣으면
+  OpenCode 가 `Configuration is invalid` 로 전 실행을 거부한다
+- 오버레이 프로필은 부모와 동일하므로 **`_VARIANTS_WITH_*` 중 `localllm` 을 포함하는 것 전부**에
+  함께 등재한다. **수를 적지 않고 집합을 이름으로 가리킨다** — 세는 명령조차 세는 대상이
+  어긋나면 또 틀린다 (경위는 7차 리뷰 커밋 메시지)
+
+**vela 버전 계보** (F032 신설 — ADR-023):
+- **배포 단위 변형은 `claude.vela.v<major>.<minor>`** 로 명명한다. 첫 릴리스는 `claude.vela.v0.1`
+  (`claude.loope` 1:1 복사에서 출발)
+- 기능 서술 이름(`claude.gstack.auto.design.wiki.orch`)은 **계보를 드러내는 축**으로,
+  축 접미사(`.aif` 판정 / `.nem` 모델 / `localllm` 호스트)는 **실험 격리 축**으로 그대로 유지한다.
+  **기존 이름을 개명하지 않는다** — ADR·측정 문서의 참조가 전부 깨진다
+- **v0.1 에서 SSOT 는 여전히 `claude.loope`** 다. vela 는 그 위의 배포 스냅샷이다.
+  둘의 장기 관계(매 릴리스 복사 vs SSOT 이관)는 v0.2 착수 시 재검토한다
+- **Atlassian 오버레이** (vela 전용 — LINT-MR-15): 공식 MCP 커넥터를 쓰므로 **API 래퍼를
+  만들지 않고**, `atlassian_map.py` 가 멱등성(중복 발행 방지)만 결정론으로 담당한다.
+  **우리 리포가 SSOT**, Atlassian 은 발행 대상 — 역반영 금지. 발행은 **PR 과 같은 승인 층위**
+
 회귀 방지: `lint.py check --only=LINT-SSOT` (main ≡ loope 내용 정합, ADR-015)
++ `--only=LINT-CO` (**내용** 오버레이 — 공유 파일 안의 변형군별 사본, ADR-015 결정 5)
++ `--only=LINT-FREEZE` (동결 스냅샷 불변 — baseline·openai, ADR-015 결정 6)
 + `--only=LINT-MR` (변형 오버레이 격리 — **파일** 단위) 로 자동 가드.
 규칙 번호·개수는 적지 않는다 (세려면 `grep -c "MR-[0-9]*:" .claude/bin/lint.py`) — 적어 둔 번호가 세 번 낡았다.
 

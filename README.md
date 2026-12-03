@@ -40,12 +40,26 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 
 ---
 
-## 🧭 기획용 하네스가 함께 들어 있습니다 (활성 3 변형)
+## 🧭 기획용 하네스는 **이 리포 루트에 한 벌** 있습니다
 
-`claude.loope` · `claude.vela.v0.1` · `localllm` 에는 `harness/planning-harness/` 가
-같이 들어 있습니다 — 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한
+`planning-harness/` — 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한
 **별개 하네스**입니다. 변형이 아니라 **다른 하네스**라서 산출물·원장·게이트·역할이
 전부 다릅니다 (문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst).
+
+> ### ⚠️ 가져올 때는 **두 번** 가져옵니다
+>
+> 변형 디렉토리(`<변형명>/harness/`)에는 기획 하네스가 **들어 있지 않습니다.**
+> 함께 쓰려면 `planning-harness/` 를 따로 가져가 프로젝트 루트에 둡니다:
+>
+> ```bash
+> cp -r <변형명>/harness/.  <프로젝트>/          # 개발 하네스
+> cp -r planning-harness    <프로젝트>/          # 기획 하네스 (선택)
+> ```
+>
+> 2026-12-03 까지는 활성 3 변형 안에 사본이 하나씩 들어 있었습니다
+> (ADR-026 결정 19). 고칠 때마다 사본 넷을 맞추는 비용이 커서 한 벌로 모았습니다
+> (결정 19-bis). **안 가져가도 개발 하네스는 정상 동작합니다** — handoff 게이트는
+> 기획 문서가 있을 때만 조건부로 부릅니다.
 
 ```bash
 cd planning-harness && claude                       # 이 디렉토리에서 띄워야 잡힙니다
@@ -53,13 +67,14 @@ python3 .claude/bin/plan_lint.py check --strict     # 결정론 게이트
 python3 -m unittest discover -s tests               # 검사기의 관측
 ```
 
-- 설계: `harness/docs/design/F044-planning-harness.md`
-- 결정과 근거: `harness/docs/adr/ADR-026-planning-harness.md`
-- 안 써도 됩니다 — 개발 쪽 `/project:handoff` 게이트는 **기획 문서가 있을 때만**
-  조건부로 부릅니다 (`targets` 가 exit 2 면 건너뜁니다)
+- 설계: `<변형명>/harness/docs/design/F044-planning-harness.md`
+- 결정과 근거: `<변형명>/harness/docs/adr/ADR-026-planning-harness.md`
+  (설계·ADR 은 일반 문서 미러 경로라 **변형 안에 그대로** 있습니다)
 
-> 세 변형의 사본은 메인 리포와 **내용이 같아야** 하고, `lint.py` 의 `LINT-CO` 가
-> 그것을 강제합니다 (ADR-026 결정 19).
+> 이 사본은 메인 리포(`harness_update_agent/planning-harness/`)와 **내용이 같아야**
+> 하고, 메인의 `tests/test_planning_mirror.py` 가 그것을 강제합니다 (결정 19-bis).
+> `LINT-CO` 가 아닙니다 — 템플릿 루트는 변형 루트 밖이라 그 검사기의 사정권이
+> 아닙니다.
 
 ---
 

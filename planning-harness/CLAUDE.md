@@ -180,20 +180,29 @@ v0.1 에는 그 apparatus 가 없다. 그래서 `ask` 로 반쪽만 막는 대�
 디렉토리의 **문서 내용을 판정하지 않는다** — `mirror-files` 는 `.claude/` 상대 경로만
 내고, `check_ssot` 의 비교 쌍은 `.claude/` 와 `docs/adr/` 둘뿐이다.
 
-**다만 `check_content_overlay` 는 본다.** 배포로 사본이 넷이 되면서(ADR-026 결정 19)
-'사본이 둘 이상인 파일' 조건을 만족하기 때문이다. 이것은 "문서가 정합한가" 가 아니라
-"사본이 같은가" 이고, 둘은 다른 사실이다.
+**`check_content_overlay` 도 보지 않는다** (ADR-026 결정 19-bis). 결정 19 까지는
+사본이 넷(메인 + 활성 3 변형)이고 전부 변형 루트 안이라 '사본이 둘 이상인 파일'
+조건을 만족했다. 사본을 템플릿 루트 한 벌로 줄이면서 그 경로가 끊겼다 — 템플릿
+루트는 어느 변형 루트에도 속하지 않고, 메인에서 본 `src/harness_template/` 는
+중첩 리포라 `git ls-files` 에 잡히지 않는다. 남은 메인 한 벌은 사본이 하나라
+비교 대상이 아니다.
+
+그래서 **가드를 검사기에서 테스트로 옮겼다**: `tests/test_planning_mirror.py`
+(메인 리포). 이것은 "문서가 정합한가" 가 아니라 "사본이 같은가" 이고, 둘은 다른
+사실이다.
 
 그래서 **경계를 숨기지 않고 적는다**:
 
 | 누가 | 무엇을 보는가 |
 |---|---|
-| 메인 `lint.py` | ① 이 디렉토리가 **거버넌스 그래프에 연결돼 있는가** — `feature_list.json` 의 Feature(LINT-FL/AC/STALE)와 `docs/adr/ADR-026`(LINT-ADR) ② **메인 ↔ 활성 3 변형 4 사본이 같은가** (LINT-CO — 트리 전체를 훑으므로 이 디렉토리도 본다) |
+| 메인 `lint.py` | 이 디렉토리가 **거버넌스 그래프에 연결돼 있는가** — `feature_list.json` 의 Feature(LINT-FL/AC/STALE)와 `docs/adr/ADR-026`(LINT-ADR). **사본 동일성은 더 이상 보지 않는다** |
+| 메인 `tests/test_planning_mirror.py` | **메인 ↔ 템플릿 2 사본이 같은가** — 누락·잉여·불일치를 양방향으로 |
 | `plan_lint.py` + `tests/` | 그 안의 **문서가 정합한가** (PLAN-\*) |
 
-> **배포**: 이 하네스는 활성 3 변형(`claude.loope`·`claude.vela.v0.1`·`localllm`)의
-> `harness/planning-harness/` 에 실려 나간다 (ADR-026 결정 19). 고칠 때는 **4 사본을
-> 같은 커밋에서** 맞춘다 — 잊으면 `lint --strict` 가 막는다.
+> **배포**: 이 하네스는 `src/harness_template/planning-harness/` 에 **한 벌**로
+> 실려 나간다 (ADR-026 결정 19-bis). 다운스트림은 변형 디렉토리와 이 디렉토리를
+> **각각** 가져간다. 고칠 때는 **2 사본을 같은 커밋에서** 맞춘다 — 잊으면
+> `test_planning_mirror` 가 막는다 (`lint --strict` 가 아니다).
 
 섞지 않는 이유: 기획 검사기(PLAN-\*)를 메인 `lint.py` 에 넣으면, **기획 문서가 없는
 배치에서 그 검사기가 '대상 없음' 경로를 일상적으로 지난다** — fail-open 구조를 새로
