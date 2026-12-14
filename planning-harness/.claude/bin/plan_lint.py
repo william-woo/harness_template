@@ -14,8 +14,10 @@ plan_lint.py — 기획 산출물(제품 brief) 정합성 검사기.
     안 본다   그 수치가 **옳은 목표인가** · 그 측정수단이 **정말 그것을 재는가**
               · 현재값이 **실제로 측정된 값인가** · 문제 정의가 **진짜 문제인가**
 
-뒤쪽은 판정자(product-manager / reviewer)가 `.claude/rubrics/plan-review.md` 로
-채점한다. 검사기를 더 똑똑하게 만들어 덮지 않는다 (ADR-015 결정 8 의 입장 상속).
+뒤쪽은 판정자(product-manager / reviewer)가 하네스 설정 디렉토리의
+`rubrics/plan-review.md` 로 채점한다 — 그 디렉토리 이름은 호스트가 정한다
+(`.claude/` · `.codex/`). 이 파일은 루트를 `parents[2]` 로 잡으므로 둘 다에서
+그대로 돈다. 검사기를 더 똑똑하게 만들어 덮지 않는다 (ADR-015 결정 8 의 입장 상속).
 
 ## fail-closed — 이 파일의 존재 이유
 

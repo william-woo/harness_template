@@ -40,21 +40,40 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 
 ---
 
-## 🧭 기획용 하네스는 **이 리포 루트에 한 벌** 있습니다
+## 🧭 기획용 하네스는 **이 리포 루트에** 있습니다 — 호스트별로 한 벌씩
 
-`planning-harness/` — 제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한
-**별개 하네스**입니다. 변형이 아니라 **다른 하네스**라서 산출물·원장·게이트·역할이
-전부 다릅니다 (문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst).
+제품 기획(PRD · 제품 brief · 요구사항 · 성공지표)을 위한 **별개 하네스**입니다.
+변형이 아니라 **다른 하네스**라서 산출물·원장·게이트·역할이 전부 다릅니다
+(문서 / 문서 자신 / `plan_lint.py` / product-manager→requirements-analyst).
+
+| 디렉토리 | 호스트 | 띄우는 법 |
+|---|---|---|
+| `planning-harness/` | **Claude Code** | `cd planning-harness && claude` |
+| `planning-harness-openai/` | **OpenAI Codex** | `cd planning-harness-openai && codex` |
+
+둘은 **같은 하네스의 두 포트**입니다. 검사기(`plan_lint.py`)·그 관측
+(`tests/test_plan_lint.py`)·기준 문서는 **바이트 동일**이고, 루트 지침·역할·커맨드·
+권한 설정만 호스트 기제에 맞춰 다시 썼습니다 (`CLAUDE.md`↔`AGENTS.md`,
+`.claude/agents`+`commands`↔`.agents/skills`, `settings.json`↔`.codex/config.toml`).
+대응은 상류 리포의 `tests/test_planning_openai_port.py` 가 **양방향으로** 강제합니다
+— ADR-026 결정 23.
+
+> Codex 포트에는 **게이트 자동 호출이 없습니다.** Claude Code 판은 메인 하네스의
+> handoff 가 조건부로 `plan_lint` 를 부르지만, 대응하는 Codex 개발 하네스가 없습니다.
+> 커밋 전에 직접 돌리거나 CI 에 거세요 — `AGENTS.md` 가 그 구멍을 명시합니다.
 
 > ### ⚠️ 가져올 때는 **두 번** 가져옵니다
 >
 > 변형 디렉토리(`<변형명>/harness/`)에는 기획 하네스가 **들어 있지 않습니다.**
-> 함께 쓰려면 `planning-harness/` 를 따로 가져가 프로젝트 루트에 둡니다:
+> 함께 쓰려면 쓰는 호스트의 디렉토리를 따로 가져가 프로젝트 루트에 둡니다:
 >
 > ```bash
-> cp -r <변형명>/harness/.  <프로젝트>/          # 개발 하네스
-> cp -r planning-harness    <프로젝트>/          # 기획 하네스 (선택)
+> cp -r <변형명>/harness/.         <프로젝트>/     # 개발 하네스
+> cp -r planning-harness           <프로젝트>/     # 기획 하네스 — Claude Code (선택)
+> cp -r planning-harness-openai    <프로젝트>/     # 기획 하네스 — Codex (선택)
 > ```
+>
+> **둘 다 가져갈 이유는 없습니다** — 쓰는 호스트 쪽 하나면 됩니다.
 >
 > 2026-12-03 까지는 활성 3 변형 안에 사본이 하나씩 들어 있었습니다
 > (ADR-026 결정 19). 고칠 때마다 사본 넷을 맞추는 비용이 커서 한 벌로 모았습니다
@@ -62,9 +81,15 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 > 기획 문서가 있을 때만 조건부로 부릅니다.
 
 ```bash
+# Claude Code
 cd planning-harness && claude                       # 이 디렉토리에서 띄워야 잡힙니다
 python3 .claude/bin/plan_lint.py check --strict     # 결정론 게이트
 python3 -m unittest discover -s tests               # 검사기의 관측
+
+# Codex
+cd planning-harness-openai && codex                 # `.agents/skills` 를 여기서 훑습니다
+python3 .codex/bin/plan_lint.py check --strict      # 같은 검사기 (바이트 동일)
+python3 -m unittest discover -s tests               # 같은 관측
 ```
 
 - 설계: `<변형명>/harness/docs/design/F044-planning-harness.md`

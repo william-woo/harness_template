@@ -34,12 +34,50 @@ from pathlib import Path, PurePosixPath
 
 _TESTS_DIR = Path(__file__).resolve().parent
 _HARNESS_ROOT = _TESTS_DIR.parent
-_PLAN_LINT = _HARNESS_ROOT / ".claude" / "bin" / "plan_lint.py"
+
+
+def _config_dir(root: Path) -> Path:
+    """하네스 설정 디렉토리를 **도출한다** — 호스트마다 이름이 다르다.
+
+    `.claude/`(Claude Code) · `.codex/`(Codex) 처럼 **점으로 시작하는 디렉토리**에
+    산다는 규약만 쓰고 이름 목록은 적지 않는다 (`_is_wiring_copy` 와 같은 규약).
+    포트가 늘어도 이 함수는 그대로고, 그래서 이 파일이 **포트마다 바이트 동일**로
+    남는다 — 검사기의 관측이 사본마다 갈리면 한쪽은 관측되지 않는다.
+
+    고르는 기준은 `bin/plan_lint.py` 를 품었는가다. 0 개면 하네스가 아니고 2 개면
+    어느 것이 이 트리의 검사기인지 알 수 없다 — 둘 다 **즉시 실패**시킨다.
+    조용히 하나를 고르면 나머지 사본은 아무도 안 보는 채로 남는다.
+    """
+    found = sorted(d for d in root.iterdir()
+                   if d.name.startswith(".")
+                   and (d / "bin" / "plan_lint.py").is_file())
+    if len(found) != 1:
+        raise RuntimeError(
+            f"하네스 설정 디렉토리가 하나여야 하는데 {len(found)}개다 "
+            f"({[d.name for d in found]}) — 트리: {root}")
+    return found[0]
+
+
+_CFG = _config_dir(_HARNESS_ROOT)
+_PLAN_LINT = _CFG / "bin" / "plan_lint.py"
 _CLEAN = _TESTS_DIR / "fixtures" / "clean-brief.md"
+
+# 문서가 **가르치는 명령**을 뽑는 술어. 여기 하나다 — 쓰는 쪽과 그 폭을 지키는
+# 쪽이 같은 것을 봐야 한쪽만 고쳐지는 일이 없다 (`_is_wiring_copy` 와 같은 이유).
+#
+# **호출 표식**(`python3`)으로 좁힌다. 서식(백틱·펜스)으로 좁히면 인용부 바깥의
+# 명령을 통째로 놓친다 — 전 라운드에 그렇게 좁혔다가 반례 둘이 다 살아남았다.
+# 반대로 안 좁히면 docstring 의 산문까지 명령으로 읽는다.
+#
+# 끝나는 자리는 **셸 메타문자**다. argv 가 아니라 셸의 몫이기 때문이다 (`|` 만
+# 끊던 판은 `targets > /dev/null 2>&1` 과 `case` 블록의 `check --strict ;;` 를
+# argv 로 읽어 **옳은 문서를 막았다** — 종료 코드를 세 갈래로 읽으라고 가르치는
+# 문서가 정확히 그 모양이다).
+_CMD_IN_DOC = re.compile(r"python3\s+\S*plan_lint\.py\s+([^`#|)>;&\n]*)")
 
 
 def _load(path: Path):
-    """`.claude/` 는 점으로 시작해 패키지가 못 되므로 경로로 직접 적재한다."""
+    """하네스 설정 디렉토리는 점으로 시작해 패키지가 못 되므로 경로로 직접 적재한다."""
     spec = importlib.util.spec_from_file_location(f"plan_lint_{id(path)}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -881,20 +919,17 @@ class FailClosedTest(unittest.TestCase):
         `lint.py` 쪽에서 ADR-004 가 가르친 명령 둘이 `exit 2` 였던 것과 같은
         결함을 여기서 미리 막는다. 파서만 태우므로 부수효과가 없다.
         """
-        docs = [_PLAN_LINT, _HARNESS_ROOT / "CLAUDE.md",
-                _HARNESS_ROOT / ".claude" / "commands" / "plan-check.md",
-                _HARNESS_ROOT / ".claude" / "rubrics" / "plan-review.md",
-                _HARNESS_ROOT / "docs" / "product" / "README.md"]
-        # **호출 표식**(`python3`)으로 좁힌다. 서식(백틱·펜스)으로 좁히면 인용부
-        # 바깥의 명령을 통째로 놓친다 — 전 라운드에 그렇게 좁혔다가 반례 둘이
-        # 다 살아남았다. 반대로 안 좁히면 docstring 의 산문까지 명령으로 읽는다.
-        pattern = re.compile(r"python3\s+\S*plan_lint\.py\s+([^`#|)\n]*)")
+        # 대상을 **손으로 적지 않는다.** 손 목록은 포트마다 다르고(루트 지침이
+        # `CLAUDE.md` 냐 `AGENTS.md` 냐, 커맨드가 `commands/` 냐 `skills/` 냐)
+        # 새 문서가 생기면 조용히 낡는다. 하네스 안의 모든 `.md` 를 본다 —
+        # 명령을 가르치는 문서가 어디 있든 걸린다.
+        docs = [_PLAN_LINT, *sorted(_HARNESS_ROOT.rglob("*.md"))]
         seen = 0
         for path in docs:
             if not path.is_file():
                 continue
             for line in path.read_text(encoding="utf-8").splitlines():
-                for found in pattern.finditer(line):
+                for found in _CMD_IN_DOC.finditer(line):
                     argv = found.group(1).split()
                     if not argv or argv[0].startswith("-"):
                         continue
@@ -907,6 +942,40 @@ class FailClosedTest(unittest.TestCase):
                                       f"exit {exc.code} 로 거부된다")
         self.assertGreater(seen, 0, "인용된 명령을 0 건 추출했다 — 추출기가 "
                                     "고장 났는지 확인한다 (대상 0 은 통과가 아니다)")
+
+    def test_명령_추출이_셸_메타문자에서_멈춘다(self):
+        """
+        추출기의 **폭**을 양방향으로 고정한다.
+
+        `|` 만 끊던 판이 있었다. 그때 `targets > /dev/null 2>&1` 과 `case` 블록의
+        `check --strict ;;` 를 argv 로 읽어 "문서가 가르친 명령이 파싱되지 않는다"
+        고 **옳은 문서를 막았다** — 하필 게이트를 쓰는 쪽에 종료 코드를 세 갈래로
+        읽으라고 가르치는 문서가 정확히 그 모양이다.
+
+        반대로 너무 끊으면 인자가 잘려 **검사 자체가 헐거워진다**. 그래서 끊는
+        자리와 남는 자리를 **함께** 고정한다.
+        """
+        cases = {
+            # 셸의 몫 — 여기서 끊어야 한다
+            "python3 .x/bin/plan_lint.py targets > /dev/null 2>&1": ["targets"],
+            "python3 .x/bin/plan_lint.py check --strict ;;": ["check", "--strict"],
+            "python3 .x/bin/plan_lint.py checkers | head -3": ["checkers"],
+            "python3 .x/bin/plan_lint.py sections && echo ok": ["sections"],
+            "python3 .x/bin/plan_lint.py check   # 주석": ["check"],
+            # argv 의 몫 — 여기까지는 남아야 한다
+            "python3 .x/bin/plan_lint.py check --only PLAN-MET --verbose":
+                ["check", "--only", "PLAN-MET", "--verbose"],
+            "python3 .x/bin/plan_lint.py check --target docs/product/a-brief.md --strict":
+                ["check", "--target", "docs/product/a-brief.md", "--strict"],
+        }
+        for line, expected in cases.items():
+            with self.subTest(줄=line):
+                found = _CMD_IN_DOC.search(line)
+                self.assertIsNotNone(found, "호출을 아예 못 뽑았다")
+                self.assertEqual(expected, found.group(1).split())
+                # 뽑은 것이 실제로 파서를 통과하는지까지 — 끊는 자리가 맞아도
+                # 남은 것이 argv 가 아니면 이 테스트는 아무것도 보장하지 않는다
+                pl._build_parser().parse_args(found.group(1).split())
 
 
 class DefaultScanTest(unittest.TestCase):
@@ -921,9 +990,9 @@ class DefaultScanTest(unittest.TestCase):
     def _harness(self, tmp: str, briefs: dict):
         """임시 하네스 트리를 짓고 거기서 모듈을 적재한다 (`parents[2]` 깊이 유지)."""
         root = Path(tmp) / "h"
-        (root / ".claude" / "bin").mkdir(parents=True)
+        (root / _CFG.name / "bin").mkdir(parents=True)
         (root / "docs" / "product").mkdir(parents=True)
-        target = root / ".claude" / "bin" / "plan_lint.py"
+        target = root / _CFG.name / "bin" / "plan_lint.py"
         target.write_text(_PLAN_LINT.read_text(encoding="utf-8"), encoding="utf-8")
         for name, text in briefs.items():
             (root / "docs" / "product" / name).write_text(text, encoding="utf-8")
@@ -1258,7 +1327,7 @@ class MutationObservationTest(unittest.TestCase):
                 **첫 변이의 바이트코드가 실행된다**. 첫 판이 그래서 25개 변이
                 전부를 '죽음' 으로 잘못 보고했다 — `parents[2]` 깊이는 유지한다.
                 """
-                target = root / f"m{index}" / ".claude" / "bin" / "plan_lint.py"
+                target = root / f"m{index}" / _CFG.name / "bin" / "plan_lint.py"
                 target.parent.mkdir(parents=True)
                 target.write_text(text, encoding="utf-8")
                 return _load(target)

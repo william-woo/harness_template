@@ -11,3 +11,14 @@
 
 # F041 렌더 잔여물 — 추적하면 다운스트림이 배선 없는 handoff 사본을 받는다 (F044 8차 MUST-2)
 **/harness/.opencode/_f041check/
+
+# Python 캐시 — 환경별로 다르므로 배포 사본에 들어가면 안 된다 (CLAUDE.md 동기화 제외 절)
+#
+# 변형마다 `*/harness/.gitignore` 가 이미 이 규칙을 갖고 있었다. 그런데 결정 19-bis 로
+# `planning-harness/` 를 변형 안에서 **템플릿 루트로** 옮기자 그 보호 범위 밖으로 나왔고,
+# 테스트 한 번 돌린 산출물이 `63e4b8a` 에 쓸려 들어갔다 (`plan_lint`·`test_plan_lint` 의
+# `.pyc` 2건). 위 '깊이를 박지 않는다' 와 **같은 실패**다 — 디렉토리를 옮기는 것만으로
+# 무시 규칙이 풀렸다. 그래서 루트에 깊이 없이 둔다: 루트 직속 배포 단위
+# (`planning-harness/`·`planning-harness-openai/`)도 함께 받는다.
+__pycache__/
+*.pyc

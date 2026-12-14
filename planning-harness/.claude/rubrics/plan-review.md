@@ -59,7 +59,7 @@
 ```
 $ cd planning-harness && python3 -m unittest discover -s tests
 ...
-Ran 15 tests  OK
+OK                      ← 실패 0. **건수는 적지 않는다** — 반례가 늘면 같이 단다
 ```
 
 **증거**: 위 명령의 출력 + `MutationObservationTest` 가 통과했다는 것. 그 테스트는
