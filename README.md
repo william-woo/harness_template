@@ -58,9 +58,14 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 대응은 상류 리포의 `tests/test_planning_openai_port.py` 가 **양방향으로** 강제합니다
 — ADR-026 결정 23.
 
-> Codex 포트에는 **게이트 자동 호출이 없습니다.** Claude Code 판은 메인 하네스의
-> handoff 가 조건부로 `plan_lint` 를 부르지만, 대응하는 Codex 개발 하네스가 없습니다.
-> 커밋 전에 직접 돌리거나 CI 에 거세요 — `AGENTS.md` 가 그 구멍을 명시합니다.
+> **게이트는 개발 하네스의 handoff 가 부릅니다.** 그 블록은 디렉토리 이름도 호스트도
+> 적지 않고 **최상위 디렉토리 아래 점-디렉토리의 `bin/plan_lint.py`** 를 찾으므로,
+> Claude 판(`planning-harness/.claude/`)이든 Codex 판(`planning-harness-openai/.codex/`)
+> 이든 **둘 다 있든** 같은 규칙으로 걸립니다 (ADR-026 결정 24).
+>
+> 다만 그것은 *개발* 세션을 닫을 때 도는 것입니다. **기획만 하고 개발 세션을 한 번도
+> 열지 않으면 안 돕니다** — 커밋 전에 직접 돌리거나 CI 에 거세요.
+> `planning-harness-openai/AGENTS.md` 가 그 구멍을 명시합니다.
 
 > ### ⚠️ 가져올 때는 **두 번** 가져옵니다
 >
@@ -79,6 +84,7 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 > (ADR-026 결정 19). 고칠 때마다 사본 넷을 맞추는 비용이 커서 한 벌로 모았습니다
 > (결정 19-bis). **안 가져가도 개발 하네스는 정상 동작합니다** — handoff 게이트는
 > 기획 문서가 있을 때만 조건부로 부릅니다.
+
 
 ```bash
 # Claude Code
@@ -100,6 +106,29 @@ python3 -m unittest discover -s tests               # 같은 관측
 > 하고, 메인의 `tests/test_planning_mirror.py` 가 그것을 강제합니다 (결정 19-bis).
 > `LINT-CO` 가 아닙니다 — 템플릿 루트는 변형 루트 밖이라 그 검사기의 사정권이
 > 아닙니다.
+
+
+---
+
+## 🧬 복합 구성 — 기획은 Codex, 개발은 Claude Code
+
+위의 "두 번 가져오기" 를 **한 번으로** 하고, 조립한 결과가 실제로 도는지까지 확인하는
+조립기가 `composite/` 에 있습니다:
+
+```bash
+bash composite/setup.sh ~/work/my-product                        # 기본: claude.loope
+bash composite/setup.sh ~/work/my-product --dev claude.vela.v0.1  # 다른 개발 변형
+```
+
+`composite/` 는 **하네스를 들고 있지 않습니다** — 계약(`README.md`)과 조립기
+(`setup.sh`)와 루트 진입 포인터(`AGENTS.md.tpl`)뿐이고, 내용은 전부 옆 디렉토리에서
+옵니다. 사본을 두면 변형을 고칠 때마다 여기도 맞춰야 하고, 맞추지 않은 날부터
+갈립니다. 조립기는 **지우지 않고, 기본으로 덮지도 않습니다**(`cp -n`).
+
+복합이 성립하는 이유는 두 호스트의 **발견 경로가 겹치지 않기** 때문입니다 —
+Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에서 거슬러
+올라가며 `AGENTS.md`·`.agents/skills`. 경계와 **정직한 구멍**은
+`composite/README.md` 에 있습니다.
 
 ---
 

@@ -17,24 +17,38 @@ npm test              # 테스트 통과 (프로젝트 CLAUDE.md의 실제 명�
 npm run lint          # 린트 통과
 python3 .claude/bin/lint.py check --strict   # 거버넌스 정합성 게이트 (BLOCK 있으면 exit 1)
 
-# 기획 하네스 게이트 (ADR-026 결정 12 — planning-harness)
-if [ -d planning-harness ]; then
+# 기획 하네스 게이트 (ADR-026 결정 12 · 결정 24 — 복합 구성)
+#
+# 디렉토리 이름도 호스트도 적지 않는다. 기준은 하나다 — **최상위 디렉토리 아래
+# 점-디렉토리의 `bin/plan_lint.py`**. `planning-harness/`(Claude Code)든
+# `planning-harness-openai/`(Codex)든, **둘 다 있든** 같은 규칙으로 걸린다.
+#
+# 전 판은 `[ -d planning-harness ]` 와 `.claude/bin/` 을 고정 문자열로 봤다.
+# 그래서 개발=Claude·기획=Codex 복합 구성에서 게이트가 **영영 안 걸렸다** —
+# 조건이 거짓이라 아무 출력 없이 통과한다. '기획 문서가 없다' 와 '배선이 없다' 가
+# 똑같아 보이는 모양이고, 이 하네스가 반복해서 고발해 온 fail-open 이다.
+for PLAN_LINT in */.*/bin/plan_lint.py; do
+  [ -f "$PLAN_LINT" ] || continue
+  case "$PLAN_LINT" in */./*|*/../*) continue ;; esac   # 글로브의 `.`·`..` 전개 제외
+  PLAN_DIR=${PLAN_LINT%%/*}
+  PLAN_CFG=${PLAN_LINT#*/}; PLAN_CFG=${PLAN_CFG%%/*}
+
   # 검사기 **자신의 관측**은 문서 유무와 무관하게 돈다 — 검사기가 고장 나면 여기서 잡힌다
-  ( cd planning-harness && python3 -m unittest discover -s tests )
+  ( cd "$PLAN_DIR" && python3 -m unittest discover -s tests )
   PLAN_TEST_EXIT=$?
-  [ "$PLAN_TEST_EXIT" -eq 0 ] || echo "⚠️ 기획 테스트 exit $PLAN_TEST_EXIT — 검사기의 판정이 관측되지 않는다"
+  [ "$PLAN_TEST_EXIT" -eq 0 ] || echo "⚠️ $PLAN_DIR 기획 테스트 exit $PLAN_TEST_EXIT — 검사기의 판정이 관측되지 않는다"
 
   # 대상 유무는 **검사기에게 묻는다**. 종료 코드를 세 갈래로 읽는다 —
   # 0 이 아닌 것을 전부 '문서 없음' 으로 읽으면 고장이 건너뜀으로 둔갑한다
-  ( cd planning-harness && python3 .claude/bin/plan_lint.py targets ) > /dev/null 2>&1
+  ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py targets ) > /dev/null 2>&1
   case $? in
-    0) ( cd planning-harness && python3 .claude/bin/plan_lint.py check --strict )
+    0) ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py check --strict )
        PLAN_LINT_EXIT=$?
-       [ "$PLAN_LINT_EXIT" -eq 0 ] || echo "⚠️ plan_lint exit $PLAN_LINT_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다" ;;
+       [ "$PLAN_LINT_EXIT" -eq 0 ] || echo "⚠️ $PLAN_DIR plan_lint exit $PLAN_LINT_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다" ;;
     2) : ;;   # 기획 문서가 아직 없다 — 정상
-    *) echo "⚠️ plan_lint targets 가 예상 밖 종료 — 검사기 자체가 고장 났을 수 있다. '문서 없음' 이 아니다" ;;
+    *) echo "⚠️ $PLAN_DIR plan_lint targets 가 예상 밖 종료 — 검사기 자체가 고장 났을 수 있다. '문서 없음' 이 아니다" ;;
   esac
-fi
+done
 
 git status            # 커밋되지 않은 변경사항 확인
 ```
@@ -47,8 +61,16 @@ git status            # 커밋되지 않은 변경사항 확인
 > `plan_lint` 도 같은 이유로 여기 있다. 기획 문서를 고치는 커밋이 기획 흐름을 **타지
 > 않을 때**가 있고, handoff 가 그 구간을 지나는 유일한 공통 경로다 — 문서에 "부르세요"
 > 라고 적는 것은 배선이 아니다 (`regenerate-index` 는 네 문서에 인용돼 있고 호출은
-> 0건이며 그래서 `docs/index.md` 가 6개월 낡았다). `planning-harness/` 가 없는
-> 다운스트림에서는 `cd` 가 실패해 조건이 거짓이라 **아무 일도 일어나지 않는다**.
+> 0건이며 그래서 `docs/index.md` 가 6개월 낡았다). 기획 하네스가 없는 다운스트림에서는
+> 글로브가 **0 건으로 전개**돼 루프가 한 번도 돌지 않는다 — 아무 일도 일어나지 않는다.
+>
+> 대상을 **글로브로 도출**하는 이유 (ADR-026 결정 24): 전 판은 `[ -d planning-harness ]` 와
+> `.claude/bin/` 을 **고정 문자열로** 봤다. 그래서 개발=Claude·기획=Codex 복합 구성
+> (`planning-harness-openai/` + `.codex/bin/`)에서 게이트가 **영영 안 걸렸다** — 조건이
+> 거짓이라 아무 출력 없이 통과한다. **'기획 문서가 없다' 와 '배선이 없다' 가 똑같아
+> 보이는** 모양이고, 이 하네스가 반복해서 고발해 온 fail-open 이다. 이름을 적는 대신
+> **"점-디렉토리 아래 `bin/plan_lint.py` 를 품었는가"** 로 판별하니, 호스트가 늘어도
+> 여기를 고치지 않고 따라간다 (`test_plan_lint.py` 의 `_config_dir` 과 같은 규약).
 >
 > 조건을 `plan_lint.py targets` 로 **묻는** 이유: 첫 판은 여기서 `*-brief.md` 를
 > 보고 검사기는 `*.md` 를 봐서 **두 경계가 갈렸다** — 검사기가 대상으로 삼는

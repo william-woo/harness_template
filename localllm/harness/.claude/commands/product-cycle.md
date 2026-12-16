@@ -29,7 +29,8 @@ Product Manager 가 supervisor 가 되어 **기획 → 설계 → 개발 → 검
 
 ```
 ① 기획 (PLAN)      product-manager → planner
-     PM: 문제·사용자·가치·성공지표·범위 정의 (docs/product/<slug>-brief.md, 사용자와 협력)
+     PM: 문제·사용자·가치·성공지표·범위 정의 (brief 거처는 PM 이 **도출**한다 — 기획 하네스가
+         있으면 그쪽이다. `product-manager.md` 2단계 참조)
      planner: brief → feature_list.json 분해 (검증 가능 기능 + 의존성 + 우선순위)
         │  [PM 게이트] 성공지표·MVP 범위 합의됐나? 문제 정의 명확한가?
         ▼

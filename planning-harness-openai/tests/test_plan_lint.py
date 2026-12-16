@@ -1233,6 +1233,46 @@ class WiringTest(unittest.TestCase):
                 self.assertIn("unittest discover -s tests", before_case,
                               "검사기의 관측이 '문서가 있는가' 조건 안에 있다")
 
+    def test_게이트가_기획_하네스_이름을_고정_문자열로_보지_않는다(self):
+        """
+        대상이 **도출**인가 고정 이름인가 (ADR-026 결정 24).
+
+        전 판은 디렉토리 이름(`planning-harness`)과 설정 디렉토리(`.claude/bin`)를
+        둘 다 고정 문자열로 봤다. 그래서 기획=Codex · 개발=Claude Code **복합
+        구성**에서 게이트가 영영 안 걸렸다 — 조건이 거짓이라 아무 출력 없이
+        통과한다. '기획 문서가 없다' 와 '배선이 없다' 가 똑같아 보이는 모양이고,
+        이 리포가 반복해서 고발해 온 fail-open 이다 (실측: 옛 블록 출력 0행 ·
+        exit 0 / 새 블록 2 BLOCK 보고).
+
+        호스트가 늘 때마다 여기에 이름을 더하는 길을 막는 것이 목적이다 —
+        더하는 사람이 없으면 그 호스트의 게이트만 조용히 꺼진다.
+        """
+        roots, copies = self._handoff_copies()
+        if not roots:
+            self.skipTest("개발 하네스 밖이거나 git 배치가 아니다 — 레지스트리가 없다")
+        for label, path in copies:
+            fences = "\n".join(re.findall(r"^```(?:bash)?\n(.*?)^```",
+                                          path.read_text(encoding="utf-8"),
+                                          re.MULTILINE | re.DOTALL))
+            # **주석을 걷어낸다.** 게이트 블록의 주석은 옛 고정 문자열을 인용해
+            # *왜 더 이상 그것을 쓰지 않는지* 설명한다 — 그 설명이 가장 값진
+            # 부분이고, 설명을 지워야 통과하는 가드는 설명을 지우게 만든다.
+            # (`${VAR#*/}` 의 `#` 는 공백/줄머리 앞이 아니라 살아남는다.)
+            code = re.sub(r"(?m)(?:^|(?<=\s))#.*$", "", fences)
+            with self.subTest(사본=f"{label}:{path.relative_to(roots[label])}"):
+                self.assertNotRegex(
+                    code, r"-d\s+planning-harness",
+                    "게이트가 기획 하네스 **디렉토리 이름**을 고정으로 본다 — "
+                    "이름이 다른 포트(Codex 판)는 영영 안 걸린다")
+                self.assertNotRegex(
+                    code, r"\.\w+/bin/plan_lint\.py",
+                    "게이트가 **설정 디렉토리**를 고정으로 본다 (`.claude/bin` 류) — "
+                    "다른 호스트의 포트는 찾아 놓고도 못 부른다")
+                self.assertRegex(
+                    code, r"for\s+\w+\s+in\s+\S*\*\S*plan_lint\.py",
+                    "게이트가 대상을 도출하지 않는다 — 검사기의 **존재**로 찾아야 "
+                    "호스트가 늘어도 손댈 곳이 없다")
+
     def test_도출된_사본이_배치의_루트_전부를_덮는다(self):
         """
         도출이 실제 트리를 덮는가 — '대상 0' 을 조용한 성공으로 읽지 않는다.

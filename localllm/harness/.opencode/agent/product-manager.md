@@ -63,7 +63,22 @@ python3 .claude/bin/session_search.py search "<관련 키워드>" 2>/dev/null ||
 - **제약** — 기한·기술·규제·리소스
 
 ### 2단계: 제품 brief 작성
-`docs/product/<slug>-brief.md` 에 저장:
+
+**거처를 먼저 도출한다.** 기획 하네스가 같은 리포에 있으면 brief 는 **그쪽 것**이다 —
+디렉토리 이름을 적지 않고 세션 인계 게이트와 **같은 기준**으로 찾는다:
+
+```bash
+ls -d */.*/bin/plan_lint.py 2>/dev/null   # 나오면 그 디렉토리의 docs/product/
+```
+
+나오면 `<그 디렉토리>/docs/product/<slug>-brief.md`, 안 나오면 `docs/product/<slug>-brief.md`.
+
+> 왜 도출인가: 루트의 `docs/product/` 와 기획 하네스의 `docs/product/` 가 **둘 다
+> 선언돼 있으면** 검사기가 보는 쪽과 사람이 쓰는 쪽이 갈린다. 갈린 날부터
+> `plan_lint` 는 빈 집합을 판정하고 **초록으로 보인다** (ADR-026 결정 6 · 결정 24).
+> 기획=Codex · 개발=Claude Code 복합 구성에서 이 갈림이 실제로 살아난다.
+
+저장 형식:
 ```markdown
 # 제품 brief: <제목>
 ## 문제 / 사용자
@@ -99,7 +114,7 @@ python3 .claude/bin/session_search.py search "<관련 키워드>" 2>/dev/null ||
 만 수행한다 (풀 제품 발견 생략). 자세한 진입 전제조건은 `/project:product-cycle` 의 "진입점 선택" 참조.
 
 ## 출력물
-- `docs/product/<slug>-brief.md` (제품 brief)
+- 제품 brief — 거처는 위 2단계에서 **도출한 경로**다 (기획 하네스가 있으면 그쪽)
 - Planner 에게 전달할 분해 요청 (요구사항 + 성공지표)
 - product-cycle 단계별 게이트 판정
 

@@ -253,6 +253,32 @@ project-root/
 >
 > 다만 메인 `lint.py` 는 이 디렉토리의 **문서 내용은 판정하지 않는다** — 사본 동일성과
 > 거버넌스 연결(F044 · ADR-026)만 본다. 기획 문서의 정합은 `plan_lint.py` 몫이다.
+>
+> ### 복합 구성 — `composite/` (ADR-026 결정 24 — 2026-12-16)
+>
+> **기획=Codex · 개발=Claude Code** 를 한 리포에 앉히는 **계약과 조립기**다.
+> `src/harness_template/composite/` 에는 `.claude/` 도 `.codex/` 도 **없다** — 내용은
+> 전부 옆 디렉토리에서 온다. 사본 없음 자체를 `tests/test_composite_harness.py` 가 지킨다.
+>
+> ```bash
+> bash src/harness_template/composite/setup.sh <대상> [--dev <변형>]
+> ```
+>
+> 이것을 짓다가 **인계 게이트의 fail-open 이 드러났다.** 전 판은 `planning-harness`
+> 와 `.claude/bin` 을 **고정 문자열로** 봐서, 기획이 Codex 판이면 조건이 거짓이고
+> **아무 출력 없이 exit 0** 이었다. 지금은 이름이 아니라 **검사기의 존재**로 찾는다:
+>
+> ```bash
+> for PLAN_LINT in */.*/bin/plan_lint.py; do   # Claude 판·Codex 판·둘 다 — 같은 규칙
+> ```
+>
+> 같은 이유로 PM 에이전트의 brief **거처도 도출**한다 (기획 하네스가 있으면 그쪽).
+> 루트 `docs/product/` 와 기획 하네스의 것이 **둘 다 선언돼 있으면** 검사기가 보는
+> 쪽과 사람이 쓰는 쪽이 갈리고, 갈린 날부터 게이트는 빈 집합을 판정한다.
+>
+> **아직 안 닫힌 것**: Codex 세션 자체는 게이트를 부르지 않는다 (개발 세션을 닫을
+> 때만 돈다). 루트에서 `codex` 를 띄우면 스킬이 안 보인다 (`.agents/skills` 는 위로만
+> 훑는다). 실제 Codex 세션으로 검증하지 않았다 — 이 머신에 `codex` CLI 가 없다.
 
 ---
 
