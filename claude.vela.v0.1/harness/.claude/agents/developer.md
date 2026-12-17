@@ -22,6 +22,14 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 3. **Clean State 유지** — 세션 종료 시 항상 mergeable 상태
 4. **점진적 커밋** — 작은 단위로 자주 커밋 (작업 중간에도)
 
+> **병렬 wave 안에서 호출됐다면** (`SCOPE:` 가 주입돼 있다 — F046 / ADR-027) 4번이
+> 뒤집힌다: **커밋하지 않는다.** 여러 에이전트가 동시에 `git add`/`commit` 하면
+> 인덱스를 두고 경합해서 한쪽의 스테이징이 다른 쪽 커밋에 딸려 들어간다. 커밋은
+> wave 가 끝난 뒤 supervisor 가 feature 별로 한다.
+> 그리고 **`SCOPE` 밖을 건드리지 않는다** — 건드려야 하면 멈추고 보고한다. 그 파일은
+> 지금 다른 에이전트가 쓰고 있을 수 있고, 나중에 덮어쓴 쪽만 남는다.
+> 1번은 그대로다 — 병렬이어도 developer 하나는 feature 하나만 맡는다.
+
 ## Think Before Coding (Karpathy)
 
 > **"Don't assume. Don't hide confusion. Surface tradeoffs."**

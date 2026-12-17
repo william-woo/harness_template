@@ -79,10 +79,21 @@ tools: Read, Write, Edit, Glob, Grep, Bash
     "검증 기준 2"
   ],
   "dependencies": ["F000"],
+  "scope": ["src/auth/", "tests/auth/"],
   "estimated_sessions": 1,
   "passes": false
 }
 ```
+
+**`scope` 는 이 기능이 건드릴 경로의 접두사 목록**이다 (F046 / ADR-027). 이것이
+`/project:parallel` 이 "이 둘을 동시에 돌려도 되는가" 를 판정하는 유일한 근거다.
+
+- **넓게 적는다.** 넓으면 병렬이 덜 될 뿐이지만, 좁으면 두 에이전트가 같은 파일을
+  쓰고 **한쪽의 작업이 조용히 사라진다.** 틀리는 두 방향의 값이 전혀 다르다.
+- **확신이 없으면 적지 않는다.** 없으면 그 기능은 직렬로 돈다 — 안전한 쪽이 기본값이다.
+  거짓 선언보다 미선언이 낫다.
+- glob 이 아니라 **경로 접두사**다. 경계는 `/` 로 끊기므로 `src/auth` 와 `src/authz` 는
+  다른 구역이다.
 
 ### 3단계: feature_list.json 생성/업데이트
 - 신규: 전체 기능 목록 생성 (모든 항목 `passes: false`, `status: "todo"`)

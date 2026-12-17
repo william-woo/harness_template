@@ -701,7 +701,11 @@ Use the qa agent to verify: [검증 대상]
 - ❌ feature_list.json에서 테스트 항목 삭제
 - ❌ 테스트 없이 기능 완료 마킹
 - ❌ 미완성 코드를 main 브랜치에 커밋
-- ❌ 한 세션에서 여러 기능 동시 구현 (한 번에 하나씩)
+- ❌ **한 에이전트가** 여러 기능 동시 구현 (한 번에 하나씩)
+  - 예외: `/project:parallel` 의 supervisor 는 **서로 겹치지 않는** feature 를
+    여러 sub-agent 에 **동시에** 맡긴다. 그래도 developer 하나는 여전히 feature
+    하나만 맡으므로 위 규칙은 깨지지 않는다 (F046 / ADR-027)
+  - 겹치지 않음의 기준은 `scope` 선언이고, **선언이 없으면 병렬하지 않는다**
 
 ---
 
@@ -736,7 +740,8 @@ npm run typecheck
 3. `feature_list.json` 읽기 (완료/미완료 기능 확인)
 4. 개발 서버 실행 및 기본 동작 확인 (`init.sh`)
 5. 가장 높은 우선순위의 미완료 기능 선택
-6. **한 번에 하나의 기능만** 구현
+6. **한 번에 하나의 기능만** 구현 — 단, 여럿을 돌릴 수 있는지 먼저 물어본다:
+   `python3 .claude/bin/parallel.py plan` (exit 2 면 병렬할 것이 없다는 뜻이고 정상)
 
 ---
 
