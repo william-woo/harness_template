@@ -10,8 +10,9 @@
 # 쓰는 법:
 #   bash composite/setup.sh <대상 디렉토리> [--dev <변형>] [--update]
 #
-#   --dev     개발 하네스로 쓸 변형 (기본: claude.loope). 고를 수 있는 것은
-#             스크립트가 **도출해서** 출력한다 — 여기에 목록을 적지 않는다.
+#   --dev     개발 하네스로 쓸 변형. **기본값도 목록도 여기 적지 않는다** —
+#             `-h` 가 둘 다 도출해서 출력한다. 적어 두면 기본을 바꾸는 날
+#             문서만 옛 이름으로 남고, 그 거짓말은 아무도 안 잡는다.
 #   --update  이미 있는 파일을 덮어쓴다. 기본은 **덮지 않는다**(cp -n).
 #
 # 지우지 않는다. 이 스크립트에는 rm·rmdir·find -delete 가 한 번도 나오지 않고,
@@ -23,7 +24,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TEMPLATE=$(dirname "$HERE")
 PLAN_SRC="$TEMPLATE/planning-harness-openai"
 
-DEV_DEFAULT=claude.loope
+DEV_DEFAULT=claude.vela.v0.1
 DEV=$DEV_DEFAULT
 TARGET=
 OVERWRITE=0
@@ -31,7 +32,15 @@ OVERWRITE=0
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
 # 머리말 주석을 그대로 쓴다 — 줄 번호를 적으면 주석을 한 줄 고칠 때마다 낡는다.
-usage() { awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"; }
+# 기본값과 목록은 **그때그때 도출해서** 덧붙인다. 둘 다 주석에 적혀 있던 전 판은
+# 기본을 바꾸면 주석이 거짓이 되는 구조였다 (dev_variants 는 아래에 정의돼 있지만,
+# usage 는 인자 처리 때 불리므로 그 시점엔 둘 다 있다).
+usage() {
+  awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"
+  printf '기본 변형: %s\n' "$DEV_DEFAULT"
+  printf '고를 수 있는 변형 (도출):\n'
+  dev_variants | sed 's/^/  /'
+}
 
 # 고를 수 있는 변형을 **도출한다** — "handoff 배선을 가진 Claude Code 하네스" 가
 # 기준이다. 목록을 적어 두면 변형이 늘거나 보관소로 옮겨질 때마다 낡는다.

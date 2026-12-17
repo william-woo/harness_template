@@ -887,7 +887,7 @@ Claude 판이든 Codex 판이든 **둘 다 있든** 같은 규칙으로 걸린�
 
 | 가져오는 것 | 출처 | 대상 |
 |---|---|---|
-| 개발 하네스 | `<변형>/harness/` (기본 `claude.loope`) | 대상 **루트** |
+| 개발 하네스 | `<변형>/harness/` (기본값은 조립기의 `DEV_DEFAULT` — 적지 않는다) | 대상 **루트** |
 | 기획 하네스 | `planning-harness-openai/` | 같은 이름의 **하위 디렉토리** |
 | 루트 진입 포인터 | `composite/AGENTS.md.tpl` | 대상의 `AGENTS.md` (있으면 안 건드린다) |
 

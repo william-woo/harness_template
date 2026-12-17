@@ -27,12 +27,18 @@ composite/
 
 | 가져오는 것 | 출처 | 대상 |
 |---|---|---|
-| 개발 하네스 | `<변형>/harness/` (기본 `claude.loope`) | 대상 **루트** |
+| 개발 하네스 | `<변형>/harness/` | 대상 **루트** |
 | 기획 하네스 | `planning-harness-openai/` | 대상의 **같은 이름 하위 디렉토리** |
 | 루트 진입 포인터 | `composite/AGENTS.md.tpl` | 대상의 `AGENTS.md` (있으면 안 건드린다) |
 
-고를 수 있는 개발 변형은 **적어 두지 않는다** — `setup.sh --dev <없는이름>` 이
-도출해서 출력한다.
+개발 변형은 **기본값도 목록도 여기 적지 않는다** — `setup.sh -h` 가 둘 다 도출해서
+출력한다 (`--dev <없는이름>` 도 목록을 낸다). 적어 두면 기본을 바꾸는 날 이 문서만
+옛 이름으로 남고, 그 거짓말은 아무도 안 잡는다.
+
+```bash
+bash composite/setup.sh -h                         # 기본값 + 고를 수 있는 목록
+bash composite/setup.sh ~/work/my-product --dev <변형>
+```
 
 ### 지우지 않는다
 

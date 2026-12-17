@@ -116,9 +116,13 @@ python3 -m unittest discover -s tests               # 같은 관측
 조립기가 `composite/` 에 있습니다:
 
 ```bash
-bash composite/setup.sh ~/work/my-product                        # 기본: claude.loope
-bash composite/setup.sh ~/work/my-product --dev claude.vela.v0.1  # 다른 개발 변형
+bash composite/setup.sh -h                              # 기본 변형 + 고를 수 있는 목록 (도출)
+bash composite/setup.sh ~/work/my-product               # 기본 변형으로 조립
+bash composite/setup.sh ~/work/my-product --dev <변형>  # 다른 개발 변형으로
 ```
+
+> 기본 변형 이름을 여기 적지 않는 이유: 같은 사실의 사본이 늘면 기본을 바꾸는 날
+> 문서만 옛 이름으로 남습니다. `-h` 가 조립기에서 그때그때 꺼내 옵니다.
 
 `composite/` 는 **하네스를 들고 있지 않습니다** — 계약(`README.md`)과 조립기
 (`setup.sh`)와 루트 진입 포인터(`AGENTS.md.tpl`)뿐이고, 내용은 전부 옆 디렉토리에서
