@@ -56,7 +56,7 @@ description: 제품 brief 를 측정 가능한 요구사항·성공지표·가�
 
 ### 0단계: 컨텍스트
 ```bash
-ls docs/product/
+BRIEFS=$(python3 .codex/bin/plan_lint.py shared) && ls "$BRIEFS"   # 거처는 도출한다
 python3 .codex/bin/plan_lint.py sections      # 필수 절 (도출)
 python3 .codex/bin/plan_lint.py checkers      # 검사기 (도출)
 ```

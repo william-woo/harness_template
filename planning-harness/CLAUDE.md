@@ -122,6 +122,32 @@ python3 -m unittest discover -s tests                                    # 검�
 | `1` | `--strict` 인데 BLOCK 이 있다 |
 | `2` | **판정하지 못했다** — 대상 0건 · 읽을 수 없음 · 모르는 검사기. **통과가 아니다** |
 
+### 공유 공간 — brief 는 **여기 아닌 곳**에 살 수도 있다 (ADR-028)
+
+복합 구성에서는 brief 가 **개발 트리**에 산다. 정하는 것은 `shared-space.json`
+한 장이고, 답하는 것은 검사기다 — **경로를 외우지 않는다**:
+
+```bash
+python3 .claude/bin/plan_lint.py shared        # brief 가 사는 디렉토리 (stdout 한 줄)
+python3 .claude/bin/plan_lint.py writer        # 쓸 수 있는 쪽 (planning | develop)
+python3 .claude/bin/plan_lint.py sync-state --fetch   # 내 사본이 원격과 같은가
+```
+
+선언이 **없으면** 단독 배치다 — 이 트리의 `docs/product/`. 그것은 fail-open 이
+아니다(공유할 상대가 없으면 갈릴 수 없다). **fail-closed 가 걸리는 곳은 선언이
+있는데 해소되지 않을 때**다: 선언이 둘 · JSON 깨짐 · `writer` 가 모르는 값 ·
+가리키는 곳이 없음 · 공유 공간 **밖**에 brief 가 남음 — 전부 거부한다.
+
+| 코드 | `targets` | `sync-state` |
+|---|---|---|
+| 0 | 문서 있다 | 원격과 같다 |
+| 1 | **배치 결함** | **뒤처졌다 — 멈춘다** |
+| 2 | 문서 없다 (정상) | 확인 불가 (오프라인·upstream 없음) |
+
+배치 결함을 2 로 내면 부르는 쪽의 '문서 없음 — 정상' 분기로 흘러들어 **조용히
+통과**한다. 기획·개발이 다른 PC 에서 돌 때 이것이 실제로 벌어졌다 — 원격에
+brief 가 있는데 당겨 받지 않은 사본의 `targets` 가 2 를 냈다.
+
 ### fail-closed 가 이 하네스의 중심이다
 
 문서가 원장이 되면 JSON 파서가 공짜로 주던 둘을 잃는다 — **키 유일성**과

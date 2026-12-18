@@ -1060,6 +1060,313 @@ class DefaultScanTest(unittest.TestCase):
                              "뒤 문서의 BLOCK 을 보지 못했다 — 첫 문서만 검사하고 있다")
 
 
+# ---------------------------------------------------------------------------
+# 공유 공간 — brief 가 **어디 사는가** (ADR-028)
+# ---------------------------------------------------------------------------
+
+
+class SharedSpaceTest(unittest.TestCase):
+    """
+    거처 선언을 본다 — 기획과 개발이 **다른 PC** 에서 돌 때 brief 가 사는 곳.
+
+    여기 조항은 전부 `return 1` · `raise` 라 변이 관측(3층)이 덮지 못한다
+    (`_issue(…, BLOCK, …)` 가 아니다). `DefaultScanTest` 와 같은 이유로 손으로 둔다.
+    """
+
+    _DECL = '{"briefs": "docs/product", "writer": "planning"}'
+
+    def _tree(self, tmp, *, decl=None, decl_in_harness=None, decl_above=None,
+              shared_briefs=(), own_briefs=()):
+        """
+        `repo/plan/` 하네스 + 그 위 `repo/` 에 선언을 둔 트리를 짓는다.
+
+        `parents[2]` 깊이와 `.git` 경계를 **실제와 같게** 만든다 — 둘 중 하나라도
+        흉내만 내면 통과하는 테스트가 되고, 그 통과는 아무것도 말해 주지 않는다.
+        """
+        repo = Path(tmp) / "repo"
+        root = repo / "plan"
+        (root / _CFG.name / "bin").mkdir(parents=True)
+        (root / "docs" / "product").mkdir(parents=True)
+        (repo / ".git").mkdir(parents=True)
+        (repo / "docs" / "product").mkdir(parents=True)
+        target = root / _CFG.name / "bin" / "plan_lint.py"
+        target.write_text(_PLAN_LINT.read_text(encoding="utf-8"), encoding="utf-8")
+
+        for where, text in ((repo, decl), (root, decl_in_harness),
+                            (Path(tmp), decl_above)):
+            if text is not None:
+                (where / "shared-space.json").write_text(text, encoding="utf-8")
+
+        clean = _CLEAN.read_text(encoding="utf-8")
+        for name in shared_briefs:
+            (repo / "docs" / "product" / name).write_text(clean, encoding="utf-8")
+        for name in own_briefs:
+            (root / "docs" / "product" / name).write_text(clean, encoding="utf-8")
+        return _load(target)
+
+    def _exit(self, module, argv):
+        """종료 코드만 본다 — 출력은 삼켜서 테스트 로그를 더럽히지 않는다."""
+        args = module._build_parser().parse_args(argv)
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return args.func(args)
+
+    # -- 해소 ---------------------------------------------------------------
+
+    def test_선언이_없으면_내_트리를_본다(self):
+        """단독 배치는 그대로 돈다 — 공유할 상대가 없으면 거처는 갈릴 수 없다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, own_briefs=("a-brief.md",))
+            briefs, writer, source = module._shared_space()
+            self.assertIsNone(source, "선언이 없는데 어디선가 읽어 왔다")
+            self.assertEqual("planning", writer)
+            self.assertEqual(["a-brief.md"], [p.name for p in module._targets(None)])
+
+    def test_선언이_가리키면_내_트리_밖을_본다(self):
+        """개발 트리에 brief 를 둔 배치 — 검사기가 **자기 루트 밖**을 본다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL,
+                                shared_briefs=("voice-brief.md",))
+            briefs, writer, source = module._shared_space()
+            self.assertEqual("repo", briefs.parent.parent.name,
+                             "선언이 가리키는 개발 트리가 아니라 자기 트리를 봤다")
+            self.assertIsNotNone(source)
+            self.assertEqual(["voice-brief.md"],
+                             [p.name for p in module._targets(None)])
+
+    def test_git_루트_위의_선언은_보지_않는다(self):
+        """
+        훑는 경계가 없으면 홈이나 `/tmp` 에 우연히 있는 파일이 판정을 바꾼다.
+
+        남의 디렉토리가 내 게이트를 조용히 다른 곳으로 돌리는 것이 가장 나쁘다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl_above=self._DECL,
+                                own_briefs=("a-brief.md",))
+            _, _, source = module._shared_space()
+            self.assertIsNone(source, "git 루트 위의 선언을 주워 왔다 — 경계가 없다")
+
+    def test_writer_를_묻는_창구가_있다(self):
+        """쓸 수 있는 쪽을 양쪽 산문에 적으면 갈린다 — 한 창구에서 답한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(
+                tmp, decl='{"briefs": "docs/product", "writer": "develop"}')
+            buf = io.StringIO()
+            args = module._build_parser().parse_args(["writer"])
+            with contextlib.redirect_stdout(buf), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(0, args.func(args))
+            self.assertEqual("develop", buf.getvalue().strip())
+
+    def test_shared_가_경로만_stdout_에_낸다(self):
+        """`$(… shared)` 로 받아 쓰므로 부가 정보가 stdout 에 섞이면 경로가 깨진다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL)
+            buf = io.StringIO()
+            args = module._build_parser().parse_args(["shared"])
+            with contextlib.redirect_stdout(buf), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(0, args.func(args))
+            out = buf.getvalue().strip()
+            self.assertEqual(1, len(out.splitlines()), f"stdout 이 한 줄이 아니다: {out!r}")
+            self.assertTrue(Path(out).is_dir(), f"경로가 아니다: {out!r}")
+
+    # -- fail-closed --------------------------------------------------------
+
+    def test_선언이_둘이면_거부한다(self):
+        """가까운 쪽만 보고 넘어가면, 먼 쪽을 보고 쓰는 사람과 갈린다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL, decl_in_harness=self._DECL)
+            with self.assertRaises(module.SharedSpaceError):
+                module._shared_space()
+            self.assertEqual(1, self._exit(module, ["targets"]))
+
+    def test_선언이_가리키는_곳이_없으면_거부한다(self):
+        """선언했는데 없는 것은 '문서가 0 건' 이 아니라 '배치가 틀렸다' 이다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(
+                tmp, decl='{"briefs": "없는곳", "writer": "planning"}')
+            self.assertEqual(1, self._exit(module, ["targets"]))
+
+    def test_writer_가_모르는_값이면_거부한다(self):
+        """가장 느슨한 쪽으로 때우면 쓰면 안 되는 쪽이 쓰게 된다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(
+                tmp, decl='{"briefs": "docs/product", "writer": "아무나"}')
+            self.assertEqual(1, self._exit(module, ["writer"]))
+
+    def test_JSON_이_깨지면_거부한다(self):
+        """읽지 못한 것을 기본값으로 때우지 않는다 — 이 파일의 중심 규율."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl="{ 이건 JSON 이 아니다")
+            self.assertEqual(1, self._exit(module, ["targets"]))
+
+    def test_공유_공간_밖에_brief_가_남으면_거부한다(self):
+        """
+        거처를 옮기면 옛 자리가 미끼로 남는다.
+
+        미끼에 쓰는 사람과 검사기가 보는 곳이 갈리고, 갈린 날부터 게이트는
+        **빈 집합을 판정하며 초록**이다 (ADR-026 결정 24 가 실측한 모양).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL,
+                                shared_briefs=("voice-brief.md",),
+                                own_briefs=("엉뚱한-brief.md",))
+            self.assertEqual(1, self._exit(module, ["targets"]))
+
+    def test_README_는_미끼가_아니다(self):
+        """템플릿까지 미끼로 치면 조립 직후가 늘 BLOCK 이고, 늘 막는 게이트는 꺼진다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL,
+                                shared_briefs=("voice-brief.md",),
+                                own_briefs=("README.md",))
+            self.assertEqual(0, self._exit(module, ["targets"]))
+
+    def test_배치_결함은_문서_없음과_다른_코드다(self):
+        """
+        **이 테스트가 두 코드를 갈라 둔다.**
+
+        배치 결함이 2 로 나오면 부르는 쪽의 '기획 문서가 아직 없다(정상)' 분기로
+        흘러들어 조용히 통과한다. 구별하지 못하는 쪽은 늘 관대한 해석을 고른다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = self._tree(tmp, decl=self._DECL)
+            self.assertEqual(2, self._exit(empty, ["targets"]), "빈 공유 공간이 2 가 아니다")
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = self._tree(tmp, decl='{"briefs": "없는곳", "writer": "planning"}')
+            self.assertEqual(1, self._exit(broken, ["targets"]), "배치 결함이 1 이 아니다")
+
+    def test_check_도_배치_결함을_1_로_낸다(self):
+        """`targets` 만 고치고 `check` 를 두면 직접 부르는 사람이 2 를 본다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl='{"briefs": "없는곳", "writer": "planning"}')
+            self.assertEqual(1, self._exit(module, ["check", "--strict"]))
+
+
+class SyncStateTest(unittest.TestCase):
+    """
+    **신선도** — 내 사본이 원격과 같은가 (ADR-028 의 핵심 조항).
+
+    같은 리포를 두 PC 가 클론하면 파일은 git 이 날라 준다. 그래서 남는 위험은
+    전송이 아니라 **시점**이다. 아직 당겨 받지 않은 사본에서는 `targets` **조차**
+    거짓이다 — 원격에 brief 가 있는데 exit 2('문서 없음, 정상')를 낸다. 그 2 를
+    믿고 건너뛰면 게이트는 PC 를 쪼개는 순간 조용히 꺼진다.
+
+    그래서 이 테스트는 **진짜 클론 둘**로 돈다. 흉내로는 그 창을 재현할 수 없다.
+    """
+
+    def setUp(self):
+        try:
+            if subprocess.run(["git", "--version"],
+                              capture_output=True).returncode != 0:
+                self.skipTest("git 이 돌지 않는다")
+        except OSError:
+            self.skipTest("git 이 없다")
+
+    def _git(self, *args, cwd):
+        proc = subprocess.run(
+            ["git", "-c", "user.email=t@t", "-c", "user.name=t",
+             "-c", "init.defaultBranch=main", *args],
+            cwd=str(cwd), capture_output=True, text=True)
+        self.assertEqual(0, proc.returncode,
+                         f"git {' '.join(args)} 실패: {proc.stderr}")
+        return proc.stdout.strip()
+
+    def _harness(self, root: Path):
+        """`root/plan/` 에 하네스를, `root/` 에 선언과 공유 공간을 둔다."""
+        plan = root / "plan"
+        (plan / _CFG.name / "bin").mkdir(parents=True)
+        (plan / _CFG.name / "bin" / "plan_lint.py").write_text(
+            _PLAN_LINT.read_text(encoding="utf-8"), encoding="utf-8")
+        (root / "docs" / "product").mkdir(parents=True)
+        (root / "docs" / "product" / "README.md").write_text("# 템플릿\n", encoding="utf-8")
+        (root / "shared-space.json").write_text(
+            '{"briefs": "docs/product", "writer": "planning"}', encoding="utf-8")
+
+    def _two_pcs(self, tmp):
+        """bare 원격 + 클론 둘. 기획 PC 와 개발 PC 를 **실제로** 만든다."""
+        base = Path(tmp)
+        self._git("init", "--bare", "-q", "origin.git", cwd=base)
+        seed = base / "seed"
+        seed.mkdir()
+        self._harness(seed)
+        self._git("init", "-q", cwd=seed)
+        self._git("add", "-A", cwd=seed)
+        self._git("commit", "-qm", "init", cwd=seed)
+        self._git("remote", "add", "origin", str(base / "origin.git"), cwd=seed)
+        self._git("push", "-q", "origin", "HEAD:main", cwd=seed)
+        self._git("symbolic-ref", "HEAD", "refs/heads/main", cwd=base / "origin.git")
+        for name in ("pc_a", "pc_b"):
+            self._git("clone", "-q", str(base / "origin.git"), name, cwd=base)
+        return base / "pc_a", base / "pc_b"
+
+    def _module(self, pc: Path):
+        return _load(pc / "plan" / _CFG.name / "bin" / "plan_lint.py")
+
+    def _exit(self, module, argv):
+        args = module._build_parser().parse_args(argv)
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return args.func(args)
+
+    def test_기획이_민_brief_를_개발이_안_당기면_멈춘다(self):
+        """
+        **이 하네스가 닫으려는 바로 그 창.**
+
+        같은 실행에서 `targets` 가 2 를 내는 것도 함께 고정한다 — `sync-state`
+        없이도 괜찮다는 오해를 막는 것이 이 테스트의 절반이다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            pc_a, pc_b = self._two_pcs(tmp)
+
+            (pc_a / "docs" / "product" / "voice-brief.md").write_text(
+                _CLEAN.read_text(encoding="utf-8"), encoding="utf-8")
+            self._git("add", "-A", cwd=pc_a)
+            self._git("commit", "-qm", "plan: voice brief", cwd=pc_a)
+            self._git("push", "-q", cwd=pc_a)
+
+            dev = self._module(pc_b)
+            self.assertEqual(
+                2, self._exit(dev, ["targets"]),
+                "원격에만 brief 가 있는 상태에서 targets 가 2 가 아니다 — 이 전제가 "
+                "깨지면 sync-state 의 존재 이유를 다시 적어야 한다")
+            self.assertEqual(
+                1, self._exit(dev, ["sync-state", "--fetch"]),
+                "뒤처진 사본인데 통과했다 — 이 초록은 지난주 문서에 대한 것이다")
+
+    def test_당겨_받으면_판정한다(self):
+        """늘 막는 게이트는 꺼진다 — 맞춘 뒤에는 반드시 통과해야 한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pc_a, pc_b = self._two_pcs(tmp)
+            (pc_a / "docs" / "product" / "voice-brief.md").write_text(
+                _CLEAN.read_text(encoding="utf-8"), encoding="utf-8")
+            self._git("add", "-A", cwd=pc_a)
+            self._git("commit", "-qm", "plan: voice brief", cwd=pc_a)
+            self._git("push", "-q", cwd=pc_a)
+            self._git("pull", "-q", cwd=pc_b)
+
+            dev = self._module(pc_b)
+            self.assertEqual(0, self._exit(dev, ["sync-state", "--fetch"]))
+            self.assertEqual(0, self._exit(dev, ["targets"]))
+            self.assertEqual(0, self._exit(dev, ["check", "--strict"]))
+
+    def test_확인_불가는_뒤처짐과_다른_코드다(self):
+        """
+        오프라인·upstream 없음을 BLOCK 으로 묶으면 비행기에서 게이트가 꺼진다.
+        통과로 묶으면 게이트가 거짓말을 한다. 그래서 **셋째 코드**가 있다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "solo"
+            root.mkdir()
+            self._harness(root)
+            self._git("init", "-q", cwd=root)
+            self._git("add", "-A", cwd=root)
+            self._git("commit", "-qm", "init", cwd=root)
+            self.assertEqual(2, self._exit(self._module(root),
+                                           ["sync-state", "--fetch"]),
+                             "upstream 이 없는데 0 이나 1 을 냈다")
+
+
 def _is_wiring_copy(rel: str) -> bool:
     """추적 경로가 **배선 사본**인가 — 이름이 `handoff.md` 이고 하네스 소유 경로 안.
 

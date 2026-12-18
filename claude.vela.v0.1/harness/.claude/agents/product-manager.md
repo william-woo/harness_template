@@ -58,19 +58,32 @@ python3 .claude/bin/session_search.py search "<관련 키워드>" 2>/dev/null ||
 
 ### 2단계: 제품 brief 작성
 
-**거처를 먼저 도출한다.** 기획 하네스가 같은 리포에 있으면 brief 는 **그쪽 것**이다 —
-디렉토리 이름을 적지 않고 세션 인계 게이트와 **같은 기준**으로 찾는다:
+**써도 되는지, 어디에 쓰는지를 먼저 묻는다.** 둘 다 적어 두지 않고 **검사기에게
+묻는다** — 거처와 권한은 `shared-space.json` 한 장에 선언돼 있고, 그것을 읽는 창구는
+`plan_lint.py` 뿐이다 (ADR-028).
 
 ```bash
-ls -d */.*/bin/plan_lint.py 2>/dev/null   # 나오면 그 디렉토리의 docs/product/
+# 기획 하네스가 같은 리포에 있나 — 게이트와 **같은 기준**으로 찾는다
+for L in */.*/bin/plan_lint.py; do [ -f "$L" ] || continue; PLAN_DIR=${L%%/*}; PLAN_CFG=${L#*/}; PLAN_CFG=${PLAN_CFG%%/*}; break; done
+
+if [ -n "${PLAN_DIR:-}" ]; then
+  ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py writer )   # planning | develop
+  ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py shared )   # brief 가 사는 디렉토리
+fi
 ```
 
-나오면 `<그 디렉토리>/docs/product/<slug>-brief.md`, 안 나오면 `docs/product/<slug>-brief.md`.
+| 나온 값 | 내가 할 일 |
+|---|---|
+| 기획 하네스가 **없다** | `docs/product/<slug>-brief.md` 에 직접 쓴다 |
+| `writer` 가 **`develop`** | `shared` 가 낸 디렉토리에 `<slug>-brief.md` 로 쓴다 |
+| `writer` 가 **`planning`** | **쓰지 않는다.** 기획 하네스에서 써야 한다고 사용자에게 말하고, 나는 그 brief 를 **읽어서** 실행한다 |
+| `shared` 가 **exit 1** | 배치가 틀렸다. 추측해서 아무 데나 쓰지 않고 출력된 이유를 그대로 전한다 |
 
-> 왜 도출인가: 루트의 `docs/product/` 와 기획 하네스의 `docs/product/` 가 **둘 다
-> 선언돼 있으면** 검사기가 보는 쪽과 사람이 쓰는 쪽이 갈린다. 갈린 날부터
-> `plan_lint` 는 빈 집합을 판정하고 **초록으로 보인다** (ADR-026 결정 6 · 결정 24).
-> 기획=Codex · 개발=Claude Code 복합 구성에서 이 갈림이 실제로 살아난다.
+> 왜 묻는가: 두 하네스 모두에 PM 역할이 있어서 **쓰는 자리가 둘**이다. 거처를 양쪽
+> 산문에 적으면 갈리고, 갈린 날부터 `plan_lint` 는 빈 집합을 판정하며 **초록으로
+> 보인다** (ADR-026 결정 6 · 결정 24). 기획=Codex · 개발=Claude Code 복합 구성에서
+> 이 갈림이 실제로 살아나고, **두 PC 로 쪼개면 더 벌어진다** — 그래서 권한까지
+> 선언에 넣고 여기서 묻는다.
 
 저장 형식:
 ```markdown

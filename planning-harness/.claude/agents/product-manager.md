@@ -57,9 +57,12 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 ### 0단계: 컨텍스트 복원
 ```bash
 cat claude-progress.txt 2>/dev/null
-ls docs/product/
+BRIEFS=$(python3 .claude/bin/plan_lint.py shared) && ls "$BRIEFS"   # 거처는 도출한다
 python3 .claude/bin/plan_lint.py sections      # 문서 골격 (도출)
 ```
+
+> `docs/product/` 를 손으로 적지 않는다. 복합 구성에서는 brief 가 **개발 트리**에
+> 살 수 있고(`shared-space.json`), 그때 상대 경로는 틀린다 (ADR-028).
 
 ### 1단계: 문제 정의 (사용자와 협력)
 다음을 사용자에게 묻고 합의한다 (모르면 추측하지 말고 질문):
@@ -73,8 +76,9 @@ python3 .claude/bin/plan_lint.py sections      # 문서 골격 (도출)
 > 가정(A)으로. 지어낸 수치는 검사기도 판정자도 못 잡는다.
 
 ### 2단계: brief 골격 작성
-`docs/product/<slug>-brief.md` 에 저장한다. 골격은 `docs/product/README.md` 의
-템플릿을 쓰고, 절 목록은 `plan_lint.py sections` 가 출력하는 것과 같아야 한다.
+`$(python3 .claude/bin/plan_lint.py shared)/<slug>-brief.md` 에 저장한다. 골격은 그
+디렉토리의 `README.md` 템플릿을 쓰고, 절 목록은 `plan_lint.py sections` 가 출력하는
+것과 같아야 한다.
 
 PM 이 채우는 절: **1(문제/사용자) · 2(가치 가설) · 5(범위)**
 Analyst 가 채우는 절: **3(요구사항) · 4(성공지표) · 6(가정·리스크)**

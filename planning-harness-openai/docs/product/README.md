@@ -1,17 +1,23 @@
 # docs/product/ — 제품 brief 의 거처
 
-이 디렉토리가 기획 하네스의 **산출물 거처**다. `plan_lint.py check` 가 인자 없이
-돌 때 보는 곳이기도 하다 (`*.md`, 단 이 `README.md` 는 제외).
+`plan_lint.py check` 가 인자 없이 돌 때 보는 곳이다 (`*.md`, 단 이 `README.md` 는
+제외). **단 배치에 따라 다른 디렉토리일 수 있다** — 아래를 읽는다.
 
 파일 이름: `<slug>-brief.md` (예: `voice-retry-recovery-brief.md`)
 
-> **산출물은 여기 한 곳에 모은다.** 상류 리포에서는 개발 하네스의 PM 에이전트도
-> `docs/product/<slug>-brief.md` 를 가리켰는데 그 디렉토리가 **한 번도 만들어진 적이
-> 없었다** (2026-11-25 실측). 선언된 경로가 둘이고 둘 다 비어 있는 상태를 만들지
-> 않으려고 기획 산출물을 한 곳으로 모은 것이 그 결정이다 (ADR-026 결정 6).
+> **거처는 적어 두지 않고 묻는다.** 이 디렉토리가 단독 배치의 기본값이지만,
+> 복합 구성에서는 brief 가 **개발 트리**에 살 수 있다. 정하는 것은
+> `shared-space.json` 한 장이고, 답하는 것은 검사기다:
 >
-> 이 포트를 상위 리포 **안에** 풀었다면 그 리포의 다른 `docs/product/` 와 섞지
-> 않는다 — `plan_lint.py` 는 자기 루트(`parents[2]`) 아래만 본다.
+> ```bash
+> python3 .codex/bin/plan_lint.py shared     # brief 가 사는 디렉토리
+> python3 .codex/bin/plan_lint.py writer     # 쓸 수 있는 쪽
+> ```
+>
+> 선언된 경로가 둘이고 둘 다 비어 있는 상태를 막으려고 기획 산출물을 한 곳으로
+> 모은 것이 ADR-026 결정 6 이고, 그 '한 곳' 을 배치마다 **고를 수 있게** 한 것이
+> ADR-028 이다. 공유 공간 **밖**에 brief 를 두면 `targets` 가 exit 1 로 거부한다 —
+> '문서 없음'(exit 2)과 다르다.
 
 ---
 

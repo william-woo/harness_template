@@ -13,6 +13,10 @@
 #   --dev     개발 하네스로 쓸 변형. **기본값도 목록도 여기 적지 않는다** —
 #             `-h` 가 둘 다 도출해서 출력한다. 적어 두면 기본을 바꾸는 날
 #             문서만 옛 이름으로 남고, 그 거짓말은 아무도 안 잡는다.
+#   --shared  제품 brief(공유 공간)가 어느 트리에 사는가: develop | planning.
+#             기획과 개발이 **다른 PC** 에서 돌면 brief 는 두 세션이 함께 보는
+#             유일한 산출물이다. 그 거처를 양쪽이 각자 적으면 갈리므로, 조립기가
+#             `shared-space.json` 한 장으로 선언하고 나머지는 전부 그것을 묻는다.
 #   --update  이미 있는 파일을 덮어쓴다. 기본은 **덮지 않는다**(cp -n).
 #
 # 지우지 않는다. 이 스크립트에는 rm·rmdir·find -delete 가 한 번도 나오지 않고,
@@ -25,7 +29,9 @@ TEMPLATE=$(dirname "$HERE")
 PLAN_SRC="$TEMPLATE/planning-harness-openai"
 
 DEV_DEFAULT=claude.vela.v0.1
+SHARED_DEFAULT=develop
 DEV=$DEV_DEFAULT
+SHARED=$SHARED_DEFAULT
 TARGET=
 OVERWRITE=0
 
@@ -38,6 +44,7 @@ die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 usage() {
   awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"
   printf '기본 변형: %s\n' "$DEV_DEFAULT"
+  printf '기본 공유 공간: %s\n' "$SHARED_DEFAULT"
   printf '고를 수 있는 변형 (도출):\n'
   dev_variants | sed 's/^/  /'
 }
@@ -56,6 +63,7 @@ dev_variants() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --dev)    DEV=${2:-}; shift 2 || die "--dev 에 변형 이름이 없다" ;;
+    --shared) SHARED=${2:-}; shift 2 || die "--shared 에 값이 없다" ;;
     --update) OVERWRITE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*)       die "모르는 옵션: $1" ;;
@@ -74,6 +82,14 @@ $(dev_variants | sed 's/^/    /')"
 fi
 [ -d "$PLAN_SRC" ] || die "기획 하네스 포트가 없다: $PLAN_SRC"
 
+# 공유 공간은 **둘 중 하나**다. 모르는 값을 기본으로 때우지 않는다 — 조립은
+# 한 번 하고 그 결과를 오래 쓰므로, 여기서 조용히 넘어간 오타가 몇 주 뒤에
+# "게이트가 왜 안 걸리지" 로 돌아온다.
+case "$SHARED" in
+  develop|planning) ;;
+  *) die "--shared 는 develop 또는 planning 이다: '$SHARED'" ;;
+esac
+
 mkdir -p "$TARGET"
 TARGET=$(cd "$TARGET" && pwd)
 
@@ -83,6 +99,7 @@ CP=(cp -R)
 printf '복합 하네스 조립\n'
 printf '  개발 (Claude Code) : %s\n' "$DEV"
 printf '  기획 (Codex)       : %s\n' "$(basename "$PLAN_SRC")"
+printf '  공유 공간 (brief)  : %s 쪽\n' "$SHARED"
 printf '  대상               : %s\n' "$TARGET"
 printf '  기존 파일          : %s\n\n' \
        "$([ "$OVERWRITE" -eq 1 ] && echo '덮어쓴다 (--update)' || echo '덮지 않는다')"
@@ -105,6 +122,39 @@ if [ -e "$TARGET/AGENTS.md" ]; then
 else
   cp "$HERE/AGENTS.md.tpl" "$TARGET/AGENTS.md"
   printf '✓ 루트 AGENTS.md (Codex 진입 포인터)\n'
+fi
+
+# 4) 공유 공간 선언 — **brief 거처가 적히는 유일한 자리**
+#
+#    기획과 개발이 다른 PC 에서 돌면 brief 는 둘이 함께 보는 유일한 산출물이다.
+#    거처를 양쪽 산문에 적으면 갈리고, 갈린 날부터 한쪽은 아무도 안 보는 곳에
+#    쓴다. 그래서 여기 한 장만 쓰고 검사기·게이트·에이전트는 전부 **묻는다**
+#    (`plan_lint.py shared`).
+#
+#    경로는 **선언 파일 기준 상대**다. 그래서 같은 형식이 두 배치를 다 표현한다.
+PLAN_NAME=$(basename "$PLAN_SRC")
+case "$SHARED" in
+  develop)  BRIEFS="docs/product" ;;
+  planning) BRIEFS="$PLAN_NAME/docs/product" ;;
+esac
+
+if [ -e "$TARGET/shared-space.json" ] && [ "$OVERWRITE" -eq 0 ]; then
+  printf '· shared-space.json 은 이미 있다 — 그대로 둔다\n'
+else
+  cat > "$TARGET/shared-space.json" <<JSON
+{
+  "briefs": "$BRIEFS",
+  "writer": "planning"
+}
+JSON
+  printf '✓ shared-space.json (brief 거처 선언 → %s)\n' "$BRIEFS"
+fi
+
+# 선언한 곳이 **없으면 검사기가 거부한다** (fail-closed). 조립기가 만들어 둔다.
+mkdir -p "$TARGET/$BRIEFS"
+if [ ! -e "$TARGET/$BRIEFS/README.md" ]; then
+  cp "$PLAN_SRC/docs/product/README.md" "$TARGET/$BRIEFS/README.md"
+  printf '✓ %s/README.md (템플릿 + 표식 규약)\n' "$BRIEFS"
 fi
 
 # ---------------------------------------------------------------------------
@@ -140,11 +190,26 @@ fi
 # 종료 코드를 읽을 기회가 오지 않는다. 실측으로 드러났다: `targets` 가 정상적으로
 # exit 2('문서 없음')를 낸 배치에서 검증 블록 절반과 안내가 통째로 사라졌다.
 # 그래서 코드를 **받아 두고** 분기한다.
+# 공유 공간을 **검사기에게 묻는다**. 여기서 우리가 다시 계산하면 선언의 소비자가
+# 둘이 되고, 둘은 갈린다 — 조립기가 맞다고 믿는 곳과 게이트가 보는 곳이 다르면
+# 그 차이는 아무도 안 잡는다.
+SHARED_EXIT=0
+SHARED_DIR=$( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py shared 2>/dev/null ) \
+  || SHARED_EXIT=$?
+if [ "$SHARED_EXIT" -eq 0 ]; then
+  printf '  ✓ 공유 공간: %s\n' "$SHARED_DIR"
+else
+  printf '  ✗ 공유 공간을 확정하지 못했다 — 게이트가 판정을 거부한다. 직접 본다:\n'
+  printf '      cd %s && python3 %s/bin/plan_lint.py shared\n' "$PLAN_DIR" "$PLAN_CFG"
+fi
+
 PLAN_TARGETS_EXIT=0
 ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py targets ) >/dev/null 2>&1 \
   || PLAN_TARGETS_EXIT=$?
 case $PLAN_TARGETS_EXIT in
   0) printf '  ✓ 기획 문서가 있다 — 인계 게이트가 판정한다\n' ;;
+  1) printf '  ✗ 배치가 틀렸다 ("문서 없음" 이 아니다) — 이유를 본다:\n'
+     printf '      cd %s && python3 %s/bin/plan_lint.py targets\n' "$PLAN_DIR" "$PLAN_CFG" ;;
   2) printf '  · 기획 문서가 아직 없다 (정상) — 첫 brief 를 쓰면 게이트가 켜진다\n' ;;
   *) printf '  ✗ 검사기가 예상 밖 종료 — "문서 없음" 이 아니다. 직접 본다:\n'
      printf '      cd %s && python3 %s/bin/plan_lint.py targets\n' "$PLAN_DIR" "$PLAN_CFG" ;;

@@ -38,13 +38,19 @@ PLAN-TRACE 는 고아 0건으로, PLAN-SCOPE 는 교집합 ∅ 로, PLAN-MET 은
     python3 plan_lint.py check --strict             # BLOCK 1건이라도 있으면 exit 1
     python3 plan_lint.py sections                   # 필수 절 목록(도출) 출력
     python3 plan_lint.py checkers                   # 검사기 목록(도출) 출력
+    python3 plan_lint.py shared                     # 공유 공간 디렉토리(도출) 출력
+    python3 plan_lint.py writer                     # brief 를 쓸 수 있는 쪽
+    python3 plan_lint.py sync-state --fetch         # 내 사본이 원격과 같은가
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import subprocess
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -53,7 +59,124 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 _HARNESS_ROOT = Path(__file__).resolve().parents[2]
-_PRODUCT_DIR = _HARNESS_ROOT / "docs" / "product"
+
+# ---------------------------------------------------------------------------
+# 공유 공간 — brief 가 **어디 사는가**
+#
+# 기획과 개발이 다른 PC 에서 돌면 brief 는 두 세션이 함께 보는 유일한 산출물이
+# 된다. 그 거처를 양쪽이 각자 적어 두면 **반드시 갈린다** — 이 리포가 되풀이해
+# 겪은 실패라 거처를 선언 하나로 모은다 (ADR-028).
+#
+#     shared-space.json   {"briefs": "docs/product", "writer": "planning"}
+#
+# `briefs` 는 **선언 파일 기준 상대 경로**다. 그래서 같은 선언이 기획 트리를
+# 가리킬 수도, 개발 루트를 가리킬 수도 있다 — 어느 쪽을 공유 공간으로 쓸지는
+# 조립 시 정하고, 코드는 **읽기만** 한다.
+#
+# 선언이 없으면 단독 배치다 — 내 트리의 `docs/product/`. 이것은 fail-open 이
+# 아니다. 단독 배치에는 '공유' 할 상대가 없고, 거처가 하나뿐이면 갈릴 수 없다.
+# fail-closed 가 걸리는 곳은 **선언이 있는데 해소되지 않을 때**다.
+# ---------------------------------------------------------------------------
+
+_SHARED_DECL = "shared-space.json"
+_WRITERS = ("planning", "develop")
+
+
+class SharedSpaceError(Exception):
+    """공유 공간을 **확정하지 못했다**. 기본값으로 때우지 않는다."""
+
+
+def _declarations(start: Path) -> list:
+    """
+    `start` 에서 위로 훑어 공유 공간 선언을 **전부** 모은다.
+
+    하나 찾고 멈추지 않는 이유: 선언이 둘인 배치에서는 가까운 쪽만 보이고, 먼
+    쪽을 보고 쓰는 사람과 갈린다. 둘이라는 것 자체가 결함이므로 알려야 한다.
+
+    훑는 경계는 **git 루트**다. 선언은 리포에 속한 사실이고, 리포 밖까지 올라가면
+    홈 디렉토리나 `/tmp` 에 우연히 있는 파일이 판정을 바꾼다.
+    """
+    found = []
+    for directory in (start, *start.parents):
+        candidate = directory / _SHARED_DECL
+        if candidate.is_file():
+            found.append(candidate)
+        if (directory / ".git").exists():
+            break
+    return found
+
+
+def _shared_space() -> tuple:
+    """
+    brief 가 사는 디렉토리와 **쓰는 쪽**을 확정한다.
+
+    Returns:
+        `(briefs: Path, writer: str, source: Path | None)` —
+        `source` 가 `None` 이면 선언 없는 단독 배치다.
+
+    Raises:
+        SharedSpaceError: 선언이 둘 이상 · 읽지 못함 · 필드 누락 · 가리키는 곳이
+            디렉토리가 아님. 전부 **'문서가 0 건이다' 가 아니라 '배치가 틀렸다'** 다.
+    """
+    decls = _declarations(_HARNESS_ROOT)
+    if not decls:
+        return (_HARNESS_ROOT / "docs" / "product", "planning", None)
+    if len(decls) > 1:
+        raise SharedSpaceError(
+            "공유 공간 선언이 둘 이상이다 — 어느 쪽이 참인지 코드가 정할 수 없다:\n  "
+            + "\n  ".join(str(p) for p in decls))
+
+    source = decls[0]
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise SharedSpaceError(
+            f"{source} 를 읽지 못했다 — {type(exc).__name__}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SharedSpaceError(f"{source} 의 최상위가 객체가 아니다")
+
+    briefs = data.get("briefs")
+    writer = data.get("writer")
+    if not isinstance(briefs, str) or not briefs.strip():
+        raise SharedSpaceError(f'{source} 에 "briefs" 경로가 없다')
+    if writer not in _WRITERS:
+        raise SharedSpaceError(
+            f'{source} 의 "writer" 가 {" | ".join(_WRITERS)} 중 하나가 아니다: {writer!r}')
+
+    path = (source.parent / briefs).resolve()
+    if not path.is_dir():
+        raise SharedSpaceError(
+            f"{source} 가 가리키는 곳이 디렉토리가 아니다: {path}\n"
+            "선언했는데 없는 것은 '문서가 0 건' 이 아니라 '배치가 틀렸다' 이다 — "
+            "둘을 같게 읽으면 게이트가 조용히 꺼진다")
+    return (path, writer, source)
+
+
+def _strays(briefs: Path) -> list:
+    """
+    공유 공간 **밖**에 남은 brief.
+
+    공유 공간을 옮기면 옛 거처가 미끼로 남는다. 거기 쓰는 사람과 검사기가 보는
+    곳이 갈리고, 갈린 날부터 게이트는 **빈 집합을 판정하며 초록**이다 —
+    ADR-026 결정 24 가 복합 구성에서 실측한 바로 그 모양이다.
+    """
+    own = (_HARNESS_ROOT / "docs" / "product").resolve()
+    if own == briefs or not own.is_dir():
+        return []
+    return sorted(p for p in own.glob("*.md") if p.name != "README.md")
+
+
+def _brief_dir() -> Path:
+    """검사 대상이 사는 디렉토리. 미끼가 있으면 판정하지 않는다 (fail-closed)."""
+    briefs, _, _ = _shared_space()
+    stray = _strays(briefs)
+    if stray:
+        raise SharedSpaceError(
+            f"공유 공간은 {briefs} 인데 내 트리에도 brief 가 있다:\n  "
+            + "\n  ".join(str(p) for p in stray)
+            + "\n거처가 둘이면 판정은 한쪽만 보고, 다른 쪽은 아무도 안 본다. "
+              "옮기거나 지우고 다시 부른다")
+    return briefs
 
 # 라벨 — 개발 하네스 `lint.py` 와 같은 어휘를 쓴다 (판정을 옮겨 읽을 수 있게)
 BLOCK = "BLOCK"
@@ -1027,9 +1150,10 @@ def _targets(arg: str | None) -> list:
     if arg:
         path = Path(arg)
         return [(path if path.is_absolute() else Path.cwd() / path).resolve()]
-    if not _PRODUCT_DIR.is_dir():
+    briefs = _brief_dir()
+    if not briefs.is_dir():
         return []
-    return sorted(p for p in _PRODUCT_DIR.glob("*.md") if p.name != "README.md")
+    return sorted(p for p in briefs.glob("*.md") if p.name != "README.md")
 
 
 def _scope_line(docs: list) -> str:
@@ -1064,10 +1188,16 @@ def cmd_check(args) -> int:
     if only is None:
         return 2
 
-    paths = _targets(args.target)
+    try:
+        paths = _targets(args.target)
+    except SharedSpaceError as exc:
+        # 배치가 틀린 것은 **2 가 아니라 1** 이다. 2 로 내면 부르는 쪽의
+        # '문서가 아직 없다(정상)' 분기로 흘러들어 조용히 통과한다.
+        print(exc, file=sys.stderr)
+        return 1
     if not paths:
         # 대상 0 을 조용한 성공으로 읽지 않는다 (rubric P3).
-        where = args.target or f"{_PRODUCT_DIR}/*.md"
+        where = args.target or f"{_brief_dir()}/*.md"
         print(f"검사 대상 문서가 0 건이다 ({where}) — '깨끗하다' 가 아니라 '볼 것이 "
               "없었다' 이므로 통과로 쓰지 않는다.\n부르는 쪽이 '기획 문서가 아직 "
               "없다' 를 정상으로 다루려면, 부르기 전에 문서 존재를 확인한다 "
@@ -1109,17 +1239,134 @@ def cmd_check(args) -> int:
 
 def cmd_targets(_args) -> int:
     """
-    검사 대상 문서를 한 줄씩 출력한다. 1건 이상이면 exit 0, 0건이면 exit 2.
+    검사 대상 문서를 한 줄씩 출력한다. 1건 이상 0 · 0건 2 · 배치 결함 1.
 
     **부르는 쪽이 '기획 문서가 있는가' 를 자기 glob 으로 판정하지 않게** 하려고
     둔다. 첫 판에서 `handoff.md` 는 `*-brief.md` 를, `_targets()` 는 `*.md` 를
     봐서 **두 경계가 갈렸다** — 검사기가 대상으로 보는 문서가 있는데 게이트가
     안 불리는 창이 열렸다. 같은 사실에 glob 을 둘 두지 않는다.
+
+    종료 코드가 **셋**인 이유: '문서가 없다'(2, 정상)와 '공유 공간 선언이
+    깨졌다'(1, 결함)를 한 코드로 내면 부르는 쪽이 구별할 수 없고, 구별하지
+    못하는 쪽은 늘 관대한 해석을 고른다.
     """
-    paths = _targets(None)
+    try:
+        paths = _targets(None)
+    except SharedSpaceError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     for path in paths:
         print(path)
     return 0 if paths else 2
+
+
+def cmd_shared(_args) -> int:
+    """
+    공유 공간 디렉토리를 **stdout 한 줄로** 출력한다 (선언 출처·쓰는 쪽은 stderr).
+
+    거처를 외우지 말고 **묻게** 하려고 둔다. 조립기·인계 게이트·PM 에이전트가
+    각자 경로를 적어 두면 사본이 셋이 되고, 셋은 갈린다.
+    """
+    try:
+        briefs, writer, source = _shared_space()
+    except SharedSpaceError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(briefs)
+    print(f"선언: {source if source else '없음 — 단독 배치(내 트리)'}", file=sys.stderr)
+    print(f"쓰는 쪽: {writer}", file=sys.stderr)
+    return 0
+
+
+def cmd_writer(_args) -> int:
+    """
+    brief 를 **쓸 수 있는 쪽**을 출력한다 (`planning` | `develop`).
+
+    두 하네스 모두에 PM 역할이 있어서, 쓰는 자리가 둘이 될 수 있다. 그 사실을
+    양쪽 산문에 적으면 갈리므로 **여기서 묻는다**.
+    """
+    try:
+        _, writer, _ = _shared_space()
+    except SharedSpaceError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(writer)
+    return 0
+
+
+def _git(args: list, cwd: Path) -> tuple:
+    """`git` 을 돌리고 `(returncode, 출력)`. 터뜨리지 않는다 — 부재도 사실이다."""
+    try:
+        proc = subprocess.run(["git", *args], cwd=str(cwd),
+                              capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return (127, f"{type(exc).__name__}: {exc}")
+    return (proc.returncode, (proc.stdout.strip() or proc.stderr.strip()))
+
+
+def cmd_sync_state(args) -> int:
+    """
+    공유 공간의 **내 사본이 원격과 같은가**. 0=판정해도 된다 / 1=멈춘다 / 2=확인 불가.
+
+    기획 PC 와 개발 PC 가 같은 리포를 각자 클론하면 파일은 git 이 날라 준다.
+    그래서 남는 위험은 전송이 아니라 **시점**이다 — 개발 PC 가 아직 pull 하지
+    않은 brief 를 판정하고 초록을 내면, 그 초록은 **지난주 문서에 대한 것**이다.
+    아무도 거짓말을 한 적이 없는데 결과가 거짓이 된다.
+
+    세 갈래로 나누는 이유: '뒤처졌다'(확인된 사실)와 '모른다'(오프라인·upstream
+    없음)는 **다른 사실**이다. 둘을 BLOCK 으로 묶으면 비행기에서 게이트가 늘
+    막혀 꺼지고, 둘을 통과로 묶으면 게이트가 거짓말을 한다.
+    """
+    try:
+        briefs, _, _ = _shared_space()
+    except SharedSpaceError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+    code, top = _git(["rev-parse", "--show-toplevel"], briefs)
+    if code != 0:
+        print(f"공유 공간이 git 리포 안이 아니다 ({briefs}) — 신선도를 확인할 수 없다.\n"
+              f"  {top}", file=sys.stderr)
+        return 2
+    root = Path(top)
+    rel = str(briefs.relative_to(root.resolve())) if briefs.is_relative_to(root.resolve()) else "."
+
+    code, upstream = _git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], root)
+    if code != 0:
+        print(f"upstream 이 없다 ({root}) — 비교 대상이 없으므로 신선도를 확인할 수 "
+              f"없다. `git branch --set-upstream-to=…` 로 연결한다", file=sys.stderr)
+        return 2
+
+    if args.fetch:
+        code, out = _git(["fetch", "--quiet"], root)
+        if code != 0:
+            print(f"원격을 가져오지 못했다 (오프라인?) — 마지막으로 가져온 시점 기준으로만 "
+                  f"말할 수 있다.\n  {out}", file=sys.stderr)
+            return 2
+    else:
+        _, gitdir = _git(["rev-parse", "--absolute-git-dir"], root)
+        head = Path(gitdir) / "FETCH_HEAD"
+        age = f"{int((time.time() - head.stat().st_mtime) // 60)}분 전" if head.is_file() else "기록 없음"
+        print(f"· 마지막 fetch: {age} (--fetch 로 지금 확인한다)", file=sys.stderr)
+
+    def _count(spec: str) -> int:
+        code, out = _git(["rev-list", "--count", spec, "--", rel], root)
+        return int(out) if code == 0 and out.isdigit() else 0
+
+    behind = _count(f"HEAD..{upstream}")
+    ahead = _count(f"{upstream}..HEAD")
+    _, dirty = _git(["status", "--porcelain", "--", rel], root)
+
+    print(f"공유 공간: {briefs}")
+    print(f"upstream : {upstream} — 뒤처짐 {behind} · 앞섬 {ahead}"
+          + (f" · 커밋 안 된 변경 {len(dirty.splitlines())}건" if dirty else ""))
+
+    if behind:
+        print(f"\n원격에 내가 없는 brief 커밋이 {behind}건 있다 — 지금 판정하면 그 초록은 "
+              f"**내 사본에 대한 것**이지 합의된 문서에 대한 것이 아니다.\n"
+              f"  git -C {root} pull", file=sys.stderr)
+        return 1
+    return 0
 
 
 def cmd_sections(_args) -> int:
@@ -1150,8 +1397,17 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("--verbose", action="store_true", help="PASS 도 출력")
     check.set_defaults(func=cmd_check)
 
-    subs.add_parser("targets", help="검사 대상 문서 출력 (0건이면 exit 2)"
+    subs.add_parser("targets", help="검사 대상 문서 출력 (0건 2 · 배치 결함 1)"
                     ).set_defaults(func=cmd_targets)
+    subs.add_parser("shared", help="공유 공간 디렉토리 출력 (도출)"
+                    ).set_defaults(func=cmd_shared)
+    subs.add_parser("writer", help="brief 를 쓸 수 있는 쪽 출력 (planning | develop)"
+                    ).set_defaults(func=cmd_writer)
+
+    sync = subs.add_parser("sync-state", help="공유 공간 신선도 (0 같다 · 1 뒤처짐 · 2 확인 불가)")
+    sync.add_argument("--fetch", action="store_true", help="원격을 지금 가져와서 비교")
+    sync.set_defaults(func=cmd_sync_state)
+
     subs.add_parser("sections", help="필수 절 목록 출력").set_defaults(func=cmd_sections)
     subs.add_parser("checkers", help="검사기 목록 출력").set_defaults(func=cmd_checkers)
 

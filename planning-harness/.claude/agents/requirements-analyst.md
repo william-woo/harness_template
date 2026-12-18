@@ -67,7 +67,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 ### 0단계: 컨텍스트
 ```bash
 cat claude-progress.txt 2>/dev/null
-ls docs/product/
+BRIEFS=$(python3 .claude/bin/plan_lint.py shared) && ls "$BRIEFS"   # 거처는 도출한다
 python3 .claude/bin/plan_lint.py sections      # 필수 절 (도출)
 python3 .claude/bin/plan_lint.py checkers      # 검사기 (도출)
 ```

@@ -1668,7 +1668,25 @@ class MirrorCommandTest(unittest.TestCase):
 
     #: 구분자(백틱·코드 펜스) **안쪽**의 `lint.py` 호출. 닫는 구분자 / `#` 주석 / 파이프
     #: 앞까지를 인자로 본다 — **positional 도 포함**한다 (9차 SHOULD-1).
-    _CLI = _re.compile(r"lint\.py\s+([^`#|)\n]*)")
+    #:
+    #: 뒤쪽 lookbehind 가 `plan_lint.py` 를 **갈라낸다**. 없던 때는 기획 검사기의
+    #: 명령이 개발 `lint.py` 의 파서로 넘어갔고, 그동안 안 터진 것은 인용된 것이
+    #: `check --strict` 뿐이라 **양쪽 파서에서 우연히 둘 다 유효**했기 때문이다
+    #: (2026-12-19, `plan_lint.py shared` 를 문서에 적다가 드러났다).
+    #: 좁히기만 하면 기획 쪽 인용이 아무 파서에도 안 걸리므로, 갈라내고 **각자의
+    #: 파서로 보낸다** — 가드를 줄이지 않고 옳은 곳에 붙인다.
+    _CLI = _re.compile(r"(?<![\w.-])lint\.py\s+([^`#|)\n]*)")
+    _PLAN_CLI = _re.compile(r"plan_lint\.py\s+([^`#|)\n]*)")
+
+    def _plan_lint(self):
+        """기획 검사기를 적재한다 — 없으면 `None`(다운스트림엔 기획 하네스가 없다)."""
+        found = sorted((_ROOT / "planning-harness").glob(".*/bin/plan_lint.py"))
+        if len(found) != 1:
+            return None
+        spec = importlib.util.spec_from_file_location("plan_lint_doc_check", found[0])
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
     def _documented_docs(self) -> list:
         """미러 정책을 서술하는 문서 목록 — **활성 변형에서 도출**한다.
@@ -1701,10 +1719,11 @@ class MirrorCommandTest(unittest.TestCase):
         for doc in self._documented_docs():
             rel = str(doc.relative_to(_ROOT))
             for line_no, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
-                for mt in self._CLI.finditer(line):
-                    toks = mt.group(1).split()
-                    if toks:
-                        out.append((rel, line_no, toks))
+                for 검사기, rx in (("lint", self._CLI), ("plan_lint", self._PLAN_CLI)):
+                    for mt in rx.finditer(line):
+                        toks = mt.group(1).split()
+                        if toks:
+                            out.append((rel, line_no, 검사기, toks))
         return out
 
     def test_문서가_인용한_lint_명령은_전부_파싱된다(self):
@@ -1727,14 +1746,26 @@ class MirrorCommandTest(unittest.TestCase):
             len(calls), len(docs),
             f"문서 {len(docs)}개에서 뽑은 lint 호출이 {len(calls)}건뿐이다 — "
             "추출 패턴이나 문서 목록이 깨졌을 수 있다 (공회전)")
-        parser = self.lint._build_parser()
+        plan = self._plan_lint()
+        parsers = {"lint": self.lint._build_parser()}
+        if plan is not None:
+            parsers["plan_lint"] = plan._build_parser()
+            # 공회전 방지: 갈라내기만 하고 못 줍고 있으면, 기획 쪽 인용은 **아무
+            # 파서에도 안 걸린 채** 초록이 된다 — 좁히기가 곧 구멍이 되는 자리다.
+            self.assertTrue(
+                [c for c in calls if c[2] == "plan_lint"],
+                "기획 검사기를 적재했는데 문서에서 뽑은 plan_lint 인용이 0건이다 — "
+                "_PLAN_CLI 가 갈라내기만 하고 줍지 못하고 있다")
         bad = []
-        for rel, line_no, toks in calls:
+        for rel, line_no, 검사기, toks in calls:
+            parser = parsers.get(검사기)
+            if parser is None:          # 기획 하네스가 없는 트리 — 검사할 파서가 없다
+                continue
             try:
                 with contextlib.redirect_stderr(io.StringIO()):
                     parser.parse_args(toks)
             except SystemExit:
-                bad.append(f"{rel}:{line_no} — `lint.py {' '.join(toks)}`")
+                bad.append(f"{rel}:{line_no} — `{검사기}.py {' '.join(toks)}`")
         self.assertEqual(bad, [],
                          "문서가 인용한 명령을 argparse 가 거부한다 (문서가 코드보다 "
                          "앞서갔거나 인자가 사라졌다). 산문에 백틱 없이 쓴 명령이라면 "

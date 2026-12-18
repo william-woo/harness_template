@@ -38,7 +38,7 @@ description: 제품 기획의 시작점 — 모호한 아이디어를 문제·�
 
 ### 0단계: 컨텍스트 복원
 ```bash
-ls docs/product/
+BRIEFS=$(python3 .codex/bin/plan_lint.py shared) && ls "$BRIEFS"   # 거처는 도출한다
 python3 .codex/bin/plan_lint.py sections      # 문서 골격 (도출)
 ```
 
@@ -54,7 +54,7 @@ python3 .codex/bin/plan_lint.py sections      # 문서 골격 (도출)
 > 가정(A)으로. 지어낸 수치는 검사기도 판정자도 못 잡는다.
 
 ### 2단계: brief 골격 작성
-`docs/product/<slug>-brief.md` 에 저장한다. 골격은 `docs/product/README.md` 의
+`$(python3 .codex/bin/plan_lint.py shared)/<slug>-brief.md` 에 저장한다. 골격은 그 디렉토리의 `README.md` 의
 템플릿을 쓰고, 절 목록은 `plan_lint.py sections` 가 출력하는 것과 같아야 한다.
 
 PM 이 채우는 절: **1(문제/사용자) · 2(가치 가설) · 5(범위)**

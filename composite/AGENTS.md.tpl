@@ -28,11 +28,34 @@ cd planning-harness-openai && codex     # 기획
 > `.agents/skills` 를 현재 디렉토리에서 **위로만** 훑기 때문이다. 이 안내가 이
 > 파일의 존재 이유다 — 루트에서 띄운 사람이 아무것도 못 보고 끝나지 않도록.
 
-## 산출물 거처는 하나다
+## 산출물 거처는 하나다 — 그리고 **적지 않고 묻는다**
 
-제품 brief 는 **`planning-harness-openai/docs/product/<slug>-brief.md`** 에만 둔다.
-리포 루트에 `docs/product/` 를 만들지 않는다 — 거처가 둘이면 검사기가 보는 쪽과
-사람이 쓰는 쪽이 갈리고, 갈린 날부터 게이트는 **조용히** 빈 집합을 판정한다.
+제품 brief 가 사는 곳은 `shared-space.json` 한 장에 선언돼 있다. 조립 시
+`--shared develop|planning` 로 정해지므로 **여기 경로를 적으면 틀린다**:
+
+```bash
+cd planning-harness-openai
+python3 .codex/bin/plan_lint.py shared     # brief 가 사는 디렉토리
+python3 .codex/bin/plan_lint.py writer     # 쓸 수 있는 쪽
+```
+
+거처가 둘이면 검사기가 보는 쪽과 사람이 쓰는 쪽이 갈리고, 갈린 날부터 게이트는
+**조용히** 빈 집합을 판정한다. 그래서 공유 공간 밖에 brief 를 두면 `targets` 가
+**exit 1 로 거부**한다 (exit 2 '문서 없음' 과 다르다).
+
+## 다른 PC 에서 일한다면 — **밀어 넣고, 당겨 받는다**
+
+기획과 개발이 다른 PC 에서 돌면 brief 는 둘이 함께 보는 유일한 산출물이다.
+전송은 git 이 하지만 **시점은 사람이 맞춰야 한다**:
+
+```bash
+git pull   # 쓰기 전 — 남이 고친 brief 위에 덮어쓰지 않으려고
+git push   # 쓴 뒤  — 개발 PC 의 게이트는 밀어 넣기 전까지 그 brief 를 못 본다
+```
+
+밀어 넣지 않으면 개발 PC 의 인계 게이트는 **"문서가 아직 없다"** 로 읽고 그냥
+통과한다. 반대로 개발 PC 가 당겨 받지 않으면 게이트가 `sync-state` 에서 멈춘다 —
+그쪽은 막히지만, **이쪽이 push 를 빠뜨린 것은 아무도 못 막는다.**
 
 ## 경계
 

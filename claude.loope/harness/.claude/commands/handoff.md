@@ -33,13 +33,28 @@ for PLAN_LINT in */.*/bin/plan_lint.py; do
   PLAN_TEST_EXIT=$?
   [ "$PLAN_TEST_EXIT" -eq 0 ] || echo "⚠️ $PLAN_DIR 기획 테스트 exit $PLAN_TEST_EXIT — 검사기의 판정이 관측되지 않는다"
 
-  # 대상 유무는 **검사기에게 묻는다**. 종료 코드를 세 갈래로 읽는다 —
+  # **신선도를 먼저 본다** (ADR-028). 기획과 개발이 다른 PC 에서 돌면 brief 는
+  # git 이 날라 주지만, 내가 아직 pull 하지 않은 창이 열린다. 그 창에서는
+  # `targets` **조차 거짓**이다 — 실측에서 원격에 brief 가 1건 있는데 개발 PC 의
+  # `targets` 는 exit 2('문서 없음, 정상')를 냈다. 그 2 를 믿고 건너뛰면
+  # 게이트는 PC 를 쪼개는 순간 조용히 꺼진다.
+  ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py sync-state --fetch )
+  case $? in
+    0) : ;;   # 원격과 같다 — 판정해도 된다
+    1) echo "⛔ $PLAN_DIR 공유 공간이 뒤처졌다 — pull 하고 다시 인계한다. 지금 판정하면 거짓 초록이다"
+       continue ;;
+    *) echo "⚠️ $PLAN_DIR 공유 공간 신선도를 확인하지 못했다 (오프라인 · upstream 없음 · git 아님) — 아래 판정은 **내 사본**에 대한 것이다" ;;
+  esac
+
+  # 대상 유무는 **검사기에게 묻는다**. 종료 코드를 네 갈래로 읽는다 —
   # 0 이 아닌 것을 전부 '문서 없음' 으로 읽으면 고장이 건너뜀으로 둔갑한다
   ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py targets ) > /dev/null 2>&1
   case $? in
     0) ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py check --strict )
        PLAN_LINT_EXIT=$?
        [ "$PLAN_LINT_EXIT" -eq 0 ] || echo "⚠️ $PLAN_DIR plan_lint exit $PLAN_LINT_EXIT — 1=BLOCK, 2=판정 불가. 둘 다 통과가 아니다" ;;
+    1) echo "⛔ $PLAN_DIR 배치가 틀렸다 ('문서 없음' 이 아니다) — 이유를 본다:"
+       ( cd "$PLAN_DIR" && python3 "$PLAN_CFG"/bin/plan_lint.py targets ) ;;
     2) : ;;   # 기획 문서가 아직 없다 — 정상
     *) echo "⚠️ $PLAN_DIR plan_lint targets 가 예상 밖 종료 — 검사기 자체가 고장 났을 수 있다. '문서 없음' 이 아니다" ;;
   esac
