@@ -12,6 +12,40 @@ npm test              # 테스트 통과 (프로젝트 CLAUDE.md의 실제 명�
 npm run lint          # 린트 통과
 python3 .claude/bin/lint.py check --strict   # 거버넌스 정합성 게이트 (BLOCK 있으면 exit 1)
 
+# 하네스 자신의 스위트와 변이 가드 (F042 AC7 ②)
+#
+# **왜 여기인가**: 전에는 `unittest` 를 부르는 커맨드·에이전트·rubric 이 **0건**이었고
+# `mutation_guard` 는 rubric(판정자의 증거 요구)에만 있었다. 그래서 리뷰 라운드
+# **밖의 커밋**은 어느 쪽에도 걸리지 않았고, F042 가 연 두 발생 지점이 전부 그
+# 구간이었다. 도구가 없던 게 아니라 **부르는 데가 없었다**.
+#
+# 변이 가드의 `--base` 는 **작업 트리**와 비교하므로 커밋 전에 돈다. base 는 적지 않고
+# 도출한다 — 이 브랜치가 갈라져 나온 지점이다.
+if [ -d tests ]; then
+  python3 -m unittest discover -s tests
+  HARNESS_TEST_EXIT=$?
+  [ "$HARNESS_TEST_EXIT" -eq 0 ] || echo "⛔ 하네스 스위트 exit $HARNESS_TEST_EXIT — 인계 전에 고친다"
+
+  if [ -f tests/mutation_guard.py ]; then
+    # 기본 브랜치가 없는 배치(단독 클론·초기 리포)에서는 base 를 못 구한다.
+    # 그때는 **건너뛰지 않고 말한다** — '안 돌렸다' 와 '통과' 는 다른 사실이다.
+    MG_BASE=$(git merge-base HEAD main 2>/dev/null || git rev-parse HEAD~1 2>/dev/null)
+    if [ -n "$MG_BASE" ]; then
+      python3 tests/mutation_guard.py --base "$MG_BASE"
+      MG_EXIT=$?
+      [ "$MG_EXIT" -eq 0 ] || echo "⛔ 변이 가드 exit $MG_EXIT — 이번 변경이 만든 판정 중 아무 테스트도 요구하지 않는 것이 있다"
+    else
+      echo "⚠️ 변이 가드 base 를 구하지 못했다 (기본 브랜치·선행 커밋 없음) — 돌리지 않았다. 통과가 아니다"
+    fi
+  fi
+fi
+
+# 결과를 verify-loop 에 **기록**한다 (루프를 쓰는 경우). 기록이 없으면 judge 의 pass 가
+# 거부된다 — '안 돌렸다' 가 '통과' 로 읽히던 경로를 그렇게 막는다.
+#   verify_loop.py record <FXXX> --grader test     --verdict pass|revision
+#   verify_loop.py record <FXXX> --grader lint     --verdict pass|revision
+#   verify_loop.py record <FXXX> --grader mutation --verdict pass|revision
+
 # 기획 하네스 게이트 (ADR-026 결정 12 · 결정 24 — 복합 구성)
 #
 # 디렉토리 이름도 호스트도 적지 않는다. 기준은 하나다 — **최상위 디렉토리 아래

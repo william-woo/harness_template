@@ -35,6 +35,25 @@ def _run(root: Path, script: Path, *argv) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, env=env, timeout=60)
 
 
+#: judge 가 루프를 **닫으려면** 선행 기록이 필요한 결정론 게이트 (F042 AC7).
+#: 검사기의 `_REQUIRED_GATES` 와 같은 사실이고, 갈리면
+#: `VerifyLoopRequiredGateTest.test_필수_게이트_목록이_검사기와_같다` 가 잡는다.
+_REQUIRED_GATES = ("test", "lint", "mutation")
+
+
+class _GateMixin:
+    """judge pass 앞에 필수 결정론 게이트를 깔아 주는 헬퍼.
+
+    F042 AC7 이전에는 judge `pass` 만으로 루프가 닫혔다. 지금은 안 닫히므로, **그 게이트를
+    시험하지 않는** 테스트들은 선행 기록을 깔고 자기 관심사만 본다. 깔지 않으면 모든
+    파생 테스트가 같은 한 가지 이유로 빨개져 무엇을 보던 테스트인지 알 수 없게 된다.
+    """
+
+    def gates(self, feature: str, verdict: str = "pass"):
+        for grader in _REQUIRED_GATES:
+            self.rec(feature, grader, verdict)
+
+
 class VerifyLoopContractTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -73,6 +92,10 @@ class VerifyLoopContractTest(unittest.TestCase):
         self.assertEqual(loop["status"], "in-loop", "결정론 pass 가 루프를 통과시켰다")
         self.assertIn("lint", loop.get("gates_passed", []))
 
+        # F042 AC7 — judge 가 닫으려면 필수 결정론 게이트가 **기록**돼 있어야 한다.
+        # `lint` 는 위에서 이미 기록했으므로 나머지 둘을 깐다.
+        for grader in _REQUIRED_GATES:
+            _run(self.root, _BIN, "record", "F002", "--grader", grader, "--verdict", "pass")
         _run(self.root, _BIN, "record", "F002", "--grader", "reviewer", "--verdict", "pass")
         loop = json.loads((self._state / "F002.json").read_text(encoding="utf-8"))
         self.assertEqual(loop["status"], "passed", "judge pass 인데 통과하지 않았다")
@@ -281,7 +304,7 @@ class VerifyLoopReReviewTest(unittest.TestCase):
         self.assertEqual(loop["status"], "failed")
 
 
-class VerifyLoopTerminalStateTest(unittest.TestCase):
+class VerifyLoopTerminalStateTest(_GateMixin, unittest.TestCase):
     """F020 3차 리뷰 MUST-1·2 — 종결 상태와 에스컬레이션.
 
     MUST-1: 결정론 grader 의 `pass` 가 judge 의 판정을 **지웠다**. 09-28 수정이
@@ -319,6 +342,7 @@ class VerifyLoopTerminalStateTest(unittest.TestCase):
 
     # ── MUST-1 ───────────────────────────────────────────────────────────
     def test_결정론_pass_가_passed_를_지우지_않는다(self):
+        self.gates("F001")          # F042 AC7 — judge 가 닫으려면 선행 기록이 있어야 한다
         self.rec("F001", "reviewer", "pass")
         self.assertEqual(self.loop("F001")["status"], "passed")
         self.rec("F001", "lint", "pass")
@@ -391,6 +415,7 @@ class VerifyLoopTerminalStateTest(unittest.TestCase):
         """경계 — revision 2회면 아직 유계 안이다."""
         for _ in range(2):
             self.rec("F013", "reviewer", "revision")
+        self.gates("F013")
         self.assertEqual(self.rec("F013", "reviewer", "pass").returncode, 0)
         self.assertEqual(self.loop("F013")["status"], "passed")
 
@@ -431,7 +456,7 @@ class VerifyLoopTerminalStateTest(unittest.TestCase):
             with self.subTest(grader=bad):
                 self.assertNotEqual(self.rec("F023", bad, "pass").returncode, 0)
 
-class VerifyLoopDerivedStateTest(unittest.TestCase):
+class VerifyLoopDerivedStateTest(_GateMixin, unittest.TestCase):
     """ADR-024 — `status` 를 전이시키지 않고 이력에서 파생한다.
 
     3 라운드(09-28 ×2, 10-05)의 결함이 전부 상태 전이 주변에서 났다. 원인은 개별 분기가
@@ -483,14 +508,94 @@ class VerifyLoopDerivedStateTest(unittest.TestCase):
 
     def test_게이트는_그_grader_의_마지막_verdict_만_본다(self):
         """고쳐서 다시 통과시킨 게이트가 영원히 루프를 막으면 아무도 못 닫는다."""
+        self.gates("F103")
         self.play("F103", [("lint", "fail"), ("lint", "pass"), ("reviewer", "pass")])
         self.assertEqual(self.loop("F103")["status"], "passed")
         self.assertEqual(self.loop("F103")["gates_broken"], [])
 
-    def test_기록이_없는_게이트는_제약하지_않는다(self):
-        """실측: 14 루프 중 7건이 결정론 기록 0건이다. 필수화하면 실무를 깬다."""
+    def test_조건부_게이트는_기록이_없어도_제약하지_않는다(self):
+        """**전 판의 반쪽만 남았다** (F042 AC7).
+
+        전 판은 "기록이 없는 게이트는 제약하지 않는다" 를 **모든** 결정론 게이트에
+        적용했고, 근거가 "실측 14 루프 중 7건이 결정론 기록 0건 — 필수화하면 실무를
+        깬다" 였다. F042 가 같은 실측을 반대로 읽었다: 기록 0건인 채 `passed` 가 된
+        것은 실무가 아니라 **fail-open** 이다. `_derive` 는 미기록을 `gates` 에 담지
+        않으므로 '안 돌렸다' 가 `broken` 이 비는 것으로 나타나 '통과' 로 읽힌다.
+
+        그래서 **항상 돌릴 수 있는 셋**만 필수가 됐고, `design-review`·`qa-browser` 는
+        CLAUDE.md 의 호출 기준대로 조건부로 남는다 — UI·IA 변경이 없으면 안 부르는
+        것이 맞고, 그것까지 필수로 만들면 전 판의 우려가 맞는 말이 된다.
+
+        실무가 깨지지 않는 이유는 필수화와 **배선**이 같이 왔기 때문이다 (AC7 ②):
+        `handoff` 게이트 블록이 스위트와 변이 가드를 부른다. 필수화만 하고 배선을
+        안 하면 사람이 매번 손으로 세 번 기록해야 한다.
+        """
+        self.gates("F104")
         self.play("F104", [("reviewer", "pass")])
-        self.assertEqual(self.loop("F104")["status"], "passed")
+        d = self.loop("F104")
+        self.assertEqual(d["status"], "passed")
+        self.assertEqual(d["gates_broken"], [],
+                         "조건부 게이트(design-review·qa-browser)가 미기록인데 broken 이 됐다")
+
+    def test_필수_게이트_기록이_없으면_judge_pass_를_받지_않는다(self):
+        """**돌리지 않은 것을 통과로 읽지 않는다** (F042 AC7 ①).
+
+        실측(2026-11-24): 루프 15 중 `passed` 10, 그 중 결정론 게이트 기록이 **0건인
+        것이 8**. `test` 기록을 가진 루프가 하나, `mutation` 기록을 가진 루프도 하나다.
+        `_derive` 가 미기록을 `gates` 에 담지 않으므로 `not broken` 이 성립해 전부
+        `passed` 로 읽혔다.
+
+        거처가 `record` 인 이유: `_derive` 에 넣으면 이미 닫힌 루프의 라벨이 **소급해
+        뒤집힌다**.
+        """
+        res = self.rec("F130", "reviewer", "pass")
+        self.assertNotEqual(res.returncode, 0,
+                            f"결정론 기록 0건인데 judge pass 가 통과했다: {res.stdout}{res.stderr}")
+        for gate in _REQUIRED_GATES:
+            self.assertIn(gate, res.stderr, f"무엇이 빠졌는지 말하지 않는다: {gate}")
+        self.assertNotEqual(self.loop("F130")["status"], "passed", "거부했는데 통과로 남았다")
+
+    def test_일부만_기록해도_받지_않는다(self):
+        """경계 한 칸 — '하나라도 있으면 통과' 로 넓히는 변이를 잡는다."""
+        self.rec("F131", "test", "pass")
+        res = self.rec("F131", "reviewer", "pass")
+        self.assertNotEqual(res.returncode, 0, "필수 셋 중 하나만 기록했는데 통과했다")
+        self.assertNotIn("test", res.stderr.split("기록되지 않았다:")[-1].splitlines()[0],
+                         "이미 기록한 게이트를 빠졌다고 했다")
+
+    def test_필수_게이트가_다_기록되면_거부하지_않는다(self):
+        """**음성 대조** — 이것이 통과해야 게이트가 '늘 막는 게이트' 가 아니다."""
+        self.gates("F132")
+        res = self.rec("F132", "reviewer", "pass")
+        self.assertEqual(res.returncode, 0, f"기록이 다 있는데 막혔다: {res.stdout}{res.stderr}")
+        self.assertEqual(self.loop("F132")["status"], "passed")
+
+    def test_게이트가_깨진_채여도_기록은_받는다(self):
+        """기록 **유무**를 묻지 판정을 대신하지 않는다 — 깨진 게이트는 `_derive` 가 본다."""
+        self.gates("F133", "revision")
+        res = self.rec("F133", "reviewer", "pass")
+        self.assertEqual(res.returncode, 0, "기록은 있는데 거부했다 — 묻는 것은 기록의 유무다")
+        d = self.loop("F133")
+        self.assertEqual(d["status"], "in-loop", "깨진 게이트를 둔 채 통과했다")
+        self.assertEqual(d["gates_broken"], sorted(_REQUIRED_GATES))
+
+    def test_judge_revision_과_fail_은_막지_않는다(self):
+        """증거 기록을 막은 것이 무인 드라이버를 세운 원인이었다 (ADR-024 실측 9)."""
+        for verdict in ("revision", "fail"):
+            with self.subTest(verdict=verdict):
+                res = self.rec(f"F134{verdict}", "reviewer", verdict)
+                self.assertEqual(res.returncode, 0,
+                                 f"'아직 안 됐다' 는 증거인데 기록을 막았다: {res.stderr}")
+
+    def test_필수_게이트_목록이_검사기와_같다(self):
+        """같은 사실의 사본이 둘이면 갈린다 — 테스트 쪽 상수와 검사기 쪽 집합."""
+        spec = importlib.util.spec_from_file_location("_vl_required", _BIN)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(set(_REQUIRED_GATES), mod._REQUIRED_GATES)
+        self.assertTrue(set(_REQUIRED_GATES) <= mod._DETERMINISTIC,
+                        "필수 게이트가 결정론 grader 가 아니다 — 등록부와 어긋난다")
+        self.assertEqual(set(), set(_REQUIRED_GATES) & mod._JUDGE)
 
     # ── 실측 9: 결정론 revision 이 judge 예산을 잠식해 무인 드라이버가 멈췄다 ──
     def test_결정론_revision_은_judge_예산을_쓰지_않는다(self):
@@ -504,7 +609,7 @@ class VerifyLoopDerivedStateTest(unittest.TestCase):
         self.assertEqual(d["revision_count"], 0, "결정론 재작업이 judge 예산을 먹었다")
         self.assertEqual(d["status"], "in-loop")
         # 드라이버의 실제 흐름: 결정론 게이트가 끝내 통과한 뒤 judge 가 판정한다
-        self.rec("F110", "test", "pass")
+        self.gates("F110")
         res = self.rec("F110", "reviewer", "pass")
         self.assertEqual(res.returncode, 0, f"무인 사이클이 막혔다: {res.stdout}{res.stderr}")
         self.assertEqual(self.loop("F110")["status"], "passed")
@@ -530,6 +635,7 @@ class VerifyLoopDerivedStateTest(unittest.TestCase):
 
     def test_게이트가_다시_통과하면_broken_에서_빠진다(self):
         """broken 이 누적이면 한 번 깨진 게이트가 영영 통과를 막는다 — 마지막 결과만 유효하다."""
+        self.gates("F121")
         self.rec("F121", "test", "revision")
         self.rec("F121", "test", "pass")
         self.rec("F121", "reviewer", "pass")
@@ -673,6 +779,62 @@ def _parse_history_table(markdown: str):
             history.extend([(grader, verdict)] * int(repeat or 1))
         rows.append((history, expected, cells[0]))
     return rows
+
+
+class HandoffGateWiringTest(unittest.TestCase):
+    """`handoff` 가 스위트와 변이 가드를 **부르는가** (F042 AC7 ②).
+
+    필수화(①)만 하고 배선(②)을 안 하면 2026-10-24 에 이미 기각된 판단
+    ("필수화하면 실무를 깬다")이 맞는 말이 된다 — 사람이 매번 손으로 세 번 기록해야
+    한다. 그리고 배선이 없던 것이 이번 생존 1건의 **직접 원인**이었다: 도구는 있었는데
+    `unittest` 를 부르는 커맨드·에이전트·rubric 이 **0건**이었고 `mutation_guard` 는
+    rubric 에만 있어서, 리뷰 라운드 **밖의 커밋**이 어느 쪽에도 걸리지 않았다.
+
+    "문서에 적었다" 는 배선이 아니다 — `regenerate-index` 가 네 문서에 인용돼 있고
+    호출은 0건이며 그래서 `docs/index.md` 가 낡았다. 그래서 **인용된 명령이 실제로
+    도는지**까지 본다 (F021 이 세운 판정과 같은 모양).
+    """
+
+    _HANDOFF = Path(__file__).resolve().parent.parent / ".claude" / "commands" / "handoff.md"
+    _ROOT = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        if not self._HANDOFF.is_file():
+            self.skipTest("handoff 커맨드가 없는 배치")
+        self.text = self._HANDOFF.read_text(encoding="utf-8")
+
+    def test_스위트를_부른다(self):
+        self.assertIn("python3 -m unittest discover -s tests", self.text,
+                      "handoff 가 하네스 스위트를 부르지 않는다 — 리뷰 밖 커밋이 안 걸린다")
+
+    def test_변이_가드를_부른다(self):
+        self.assertIn("tests/mutation_guard.py --base", self.text,
+                      "handoff 가 변이 가드를 부르지 않는다")
+
+    def test_base_를_구하지_못하면_통과로_적지_않는다(self):
+        """'안 돌렸다' 와 '통과' 를 구별한다 — 조용히 건너뛰면 게이트가 꺼진다."""
+        self.assertIn("통과가 아니다", self.text,
+                      "base 부재를 말하지 않고 건너뛴다 — 늘 조용한 경로가 생긴다")
+
+    def test_인용한_필수_게이트가_검사기와_같다(self):
+        """같은 사실의 사본이 둘이면 갈린다 — handoff 의 기록 안내와 `_REQUIRED_GATES`."""
+        spec = importlib.util.spec_from_file_location("_vl_handoff", _BIN)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cited = set(re.findall(r"--grader (\w[\w-]*)\s+--verdict pass\|revision", self.text))
+        self.assertEqual(cited, mod._REQUIRED_GATES,
+                         f"handoff 가 안내하는 게이트와 검사기의 필수 집합이 다르다: "
+                         f"{sorted(cited)} vs {sorted(mod._REQUIRED_GATES)}")
+
+    def test_인용한_명령이_실제로_돈다(self):
+        """문서가 가르치는 명령이 argparse 에 거부되면 그 안내는 거짓이다."""
+        guard = self._ROOT / "tests" / "mutation_guard.py"
+        if not guard.is_file():
+            self.skipTest("변이 가드가 없는 배치")
+        res = subprocess.run([sys.executable, str(guard), "--help"],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, f"변이 가드가 --help 에서 죽는다: {res.stderr}")
+        self.assertIn("--base", res.stdout, "handoff 가 쓰는 `--base` 를 받지 않는다")
 
 
 class VerifyLoopFourthReviewTest(unittest.TestCase):
@@ -1270,7 +1432,17 @@ class HillClimbHeuristicTest(unittest.TestCase):
 
         hill_climb 은 `status`·`revision_count` 를 읽는데, 그 둘은 파생값이다.
         손으로 써 넣으면 "이 heuristic 이 실제 트레이스에서 발화하는가" 를 못 본다.
+
+        judge `pass` 가 들어 있으면 **필수 결정론 게이트를 먼저 깐다** (F042 AC7).
+        깔지 않으면 그 `pass` 가 기록 단계에서 거부돼 합성 트레이스가 의도와 **다른
+        이력**이 된다 — 실측: `revision-rate` 음성 대조가 2/5 = 0.40 이어야 하는데
+        `pass` 셋이 통째로 빠져 2/2 = 1.00 이 되어 임계 아래인데도 발화했다. 게이트
+        기록은 `revision_count` 에 영향을 주지 않으므로 heuristic 의 입력은 그대로다.
         """
+        if any(g in ("reviewer", "qa") and v == "pass" for g, v in history):
+            for gate in _REQUIRED_GATES:
+                _run(root, _BIN, "record", feature, "--grader", gate,
+                     "--verdict", "pass", "--rubric", "code-review")
         for grader, verdict in history:
             _run(root, _BIN, "record", feature, "--grader", grader, "--verdict", verdict,
                  "--rubric", "code-review")

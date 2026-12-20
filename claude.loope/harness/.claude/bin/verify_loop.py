@@ -89,6 +89,26 @@ _JUDGE = {"reviewer", "qa"}
 # 루프를 닫지는 못한다 (판정은 judge 의 몫) — 예산을 갱신할 뿐이다 (ADR-024 결정 3).
 _ESCALATION_HANDLER = {"architect"}
 
+#: judge 가 루프를 **닫으려면** 기록돼 있어야 하는 결정론 게이트 (F042 AC7).
+#:
+#: `_derive` 는 기록되지 않은 게이트를 `gates` 에 담지 않는다. 그래서 `broken` 이 비고,
+#: `verdict == "pass" and not broken` 이 성립해 **미기록이 통과로 읽힌다**. 실측
+#: (2026-11-24): 루프 15 중 `passed` 10, 그 중 결정론 게이트 기록이 **0건인 것이 8**
+#: 이었다 — `test` 기록을 가진 루프가 하나, `mutation` 기록을 가진 루프도 하나다.
+#:
+#: `_DETERMINISTIC` **전체가 아니다**: `design-review`·`qa-browser` 는 CLAUDE.md 의
+#: 호출 기준대로 조건부다 (UI·IA 변경이 없으면 안 부르는 것이 맞다). 여기 있는 셋은
+#: 변경 종류와 무관하게 **항상 돌릴 수 있는 것**이다.
+#:
+#: 거처가 `_record_locked` 이고 `_derive` 가 **아닌** 이유: 파생에 넣으면 이미 닫힌
+#: 루프의 라벨이 **소급해 뒤집힌다**. 과거를 다시 판정하는 것은 이 모듈의 계약
+#: (요약은 `attempts` 의 순수 함수)과도 어긋난다 — 기록 시점에 막는다.
+#:
+#: 정직하게: 이 모듈은 아무것도 **실행하지 않는다**. 기록은 측정이 아니라 **주장**이고,
+#: 이 게이트가 바꾸는 것은 조용한 누락을 **보이는 주장**으로 만드는 것뿐이다.
+#: 거짓 기록은 막지 못한다.
+_REQUIRED_GATES = {"test", "lint", "mutation"}
+
 _VERDICTS = ("pass", "revision", "fail")
 # `_print_loop` 가 직접 첨자하는 키들 — 없으면 목록 전체가 죽는다.
 # `_derive` 도 grader·verdict 를 읽으므로 같은 필터가 파생 입력까지 보장한다.
@@ -463,6 +483,30 @@ def _record_locked(args, feature: str) -> int:
         print("   (판정을 낸 당사자가 자기 에스컬레이션을 승인할 수는 없다 — ADR-024 결정 3)",
               file=sys.stderr)
         return 1
+    # 게이트 3 — judge 의 `pass` 로 루프를 닫으려면 **필수 결정론 게이트가 기록돼** 있어야
+    # 한다. `_derive` 는 미기록 게이트를 `gates` 에 담지 않으므로, 막지 않으면 "안 돌렸다"
+    # 가 `broken` 이 비는 것으로 나타나 **통과로 읽힌다** (F042 AC7 실측: passed 10 중 8이
+    # 결정론 기록 0건). `revision`·`fail` 과 결정론 grader 는 막지 않는다 — 게이트 2 와
+    # 같은 이유로, 증거 기록을 막은 것이 무인 드라이버를 세운 원인이었다.
+    if args.grader in _JUDGE and args.verdict == "pass":
+        recorded = {a.get("grader") for a in loop["attempts"]}
+        missing = sorted(_REQUIRED_GATES - recorded)
+        if missing:
+            print(f"[verify-loop] ❌ {feature} 는 필수 결정론 게이트가 기록되지 않았다: "
+                  f"{', '.join(missing)}", file=sys.stderr)
+            print("   judge 의 pass 는 루프를 닫는다. 안 돌린 게이트는 '통과' 가 아니라 "
+                  "'모름' 이고, 기록이 없으면 파생이 그 둘을 구별하지 못한다.", file=sys.stderr)
+            print("   돌리고 결과를 기록한다 (실패해도 기록한다 — 그것도 증거다):",
+                  file=sys.stderr)
+            for gate, how in (("test", "python3 -m unittest discover -s tests"),
+                              ("lint", "python3 .claude/bin/lint.py check --strict"),
+                              ("mutation", "python3 tests/mutation_guard.py --base <리뷰 base>")):
+                if gate in missing:
+                    print(f"     {how}", file=sys.stderr)
+                    print(f"     verify_loop.py record {feature} --grader {gate} "
+                          f"--verdict pass|revision --notes \"<무엇을 돌렸는지>\"",
+                          file=sys.stderr)
+            return 1
     attempt = {
         "n": len(loop["attempts"]) + 1,
         "grader": args.grader,

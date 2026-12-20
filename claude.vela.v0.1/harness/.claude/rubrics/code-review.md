@@ -65,6 +65,23 @@
 - **(b) 변경이 분류기·제외 목록·스캔 범위면 판정뿐 아니라 도메인**(무엇을 분류 대상으로
   보는가)에도 건다. 이 리포가 센 공회전 형태 중 다수가 도메인 쪽이었고, 판정만
   변이하면 전부 생존한다 (F021 3라운드를 정체시킨 생존 변이가 전부 도메인이었다).
+- **(c) 그 변이를 죽인 테스트의 fixture 는 실배치인가?** — 변이가 죽어도 그 테스트가
+  **실트리에 없는 배치**를 짓고 있으면 관측이 아니다. 관측 주장은 참이지만 참인 곳이
+  production 이 아니므로, 그 판정은 실행 경로에서 한 번도 도달하지 않는다.
+
+  이 질문이 **없었기 때문에** M1 과 Q3 가 둘 다 F021 의 사건을 막지 못했다: 9차 리뷰가
+  '수렴 종료' 로 APPROVED 한 **직후** QA 가 `check_freeze` 스캔 루트 사각을 찾았고,
+  그때 `mutation_guard --all` 은 그 판정들을 **kill(관측됨)** 로 보고하고 있었다 —
+  `FreezeManifestTest` 가 fixture 를 `src/harness_template/claude/harness/` 에 지었는데
+  2026-10-23 부터 실트리는 `deprecated/claude/harness/` 였다.
+
+  `mutation_guard` 가 증명하는 것은 **요구**(어떤 테스트가 이 판정을 요구하는가)이지
+  **도달**(이 판정이 실배치에서 도달하는가)이 아니다. 후자는 `tests/test_fixture_grounding.py`
+  가 본다 — fixture 의 `setUp` 을 격리 루트에서 돌려 지어진 배치를 실트리와 대조한다.
+
+  **증거의 형태**: fixture 가 짓는 경로와 실트리 경로를 **나란히** 보인다. 실트리에 없는
+  배치를 의도적으로 짓는다면 `_INTENTIONAL` 에 사유와 함께 선언한다 (`FrozenActiveLayoutTest`
+  가 그 예 — `_CO_FROZEN` 은 복귀 절차에서만 도달한다).
 
 **증거**: 게이트 검사기의 판정을 건드렸으면 `python3 tests/mutation_guard.py --base <리뷰 base>`
 의 출력 그대로 — 변이 id → 죽인 테스트 이름. 그 바깥이면 같은 모양으로, **돌린 명령 +

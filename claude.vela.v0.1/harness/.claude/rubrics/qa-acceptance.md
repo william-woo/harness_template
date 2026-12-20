@@ -86,6 +86,24 @@ F039 QA 2~4차의 차단 사유가 전부 이 모양이었다 — 2차 게이트
 **증거**: 심은 입력과 그때의 출력, 또는 `python3 tests/mutation_guard.py --base <base>` 의
 출력 (변이 id → 죽인 테스트 이름). "지금 0 BLOCK" 단독은 증거가 아니다.
 
+**그리고 묻는다 — 그 변이를 죽인 테스트의 fixture 는 실배치인가?** 변이가 죽어도 그
+테스트가 **실트리에 없는 배치**를 짓고 있으면 관측이 아니다. 관측 주장은 참인데 참인
+곳이 production 이 아니라서, 그 판정은 실행 경로에서 한 번도 도달하지 않는다.
+
+이 질문이 **없었기 때문에** Q3 와 M1 이 둘 다 F021 의 사건을 막지 못했다: 9차 리뷰가
+'수렴 종료' 로 APPROVED 한 **직후** QA 가 `check_freeze` 스캔 루트 사각을 찾았다. 보관된
+baseline 에 loop 오버레이 파일과 symlink 를 넣어도 `lint --strict` 가 **exit 0** 이었는데,
+`mutation_guard --all` 은 그 판정들을 **kill(관측됨)** 로 보고하고 있었다 —
+`FreezeManifestTest` 가 fixture 를 `src/harness_template/claude/harness/` 에 지었고
+2026-10-23 부터 실트리는 `deprecated/claude/harness/` 였기 때문이다.
+
+`mutation_guard` 는 **요구**(어떤 테스트가 이 판정을 요구하는가)를 증명하지 **도달**
+(이 판정이 실배치에서 도달하는가)을 증명하지 않는다 — 변이 대상이 `lint.py` 인 이상
+`tests/` 쪽 fixture 는 원리적으로 그 범위 밖이다. 도달은
+`python3 -m unittest tests.test_fixture_grounding` 이 본다.
+
+**증거의 형태**: fixture 가 짓는 경로와 실트리 경로를 **나란히** 적는다.
+
 ## Q4 — 차단과 관찰, 그리고 소관 AC
 
 **차단(revision/fail)은 AC 미충족을 실행으로 보인 것에 한한다** — 구체적 입력·상태를 제시하고,

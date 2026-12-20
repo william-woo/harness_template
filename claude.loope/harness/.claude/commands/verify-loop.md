@@ -67,21 +67,36 @@ in-loop    ← 그 외
 
 | 이력 | 상태 | 왜 |
 |---|---|---|
-| `reviewer:pass` | `passed` | 판정 pass · 게이트 기록 없음 · 예산 여유 |
+| `test:pass` → `lint:pass` → `mutation:pass` → `reviewer:pass` | `passed` | 판정 pass · **필수 게이트 기록 있음** · 예산 여유 |
 | `lint:pass` | `in-loop` | 게이트 하나 통과는 판정이 아니다 |
 | `lint:fail` → `reviewer:pass` | `in-loop` | 게이트가 깨져 있다 |
 | `reviewer:pass` → `lint:fail` | `in-loop` | 위와 **같은 결론** — 순서 의존 없음 |
-| `lint:fail` → `lint:pass` → `reviewer:pass` | `passed` | 게이트는 그 grader 의 **마지막** verdict 만 본다 |
+| `lint:fail` → `lint:pass` → `test:pass` → `mutation:pass` → `reviewer:pass` | `passed` | 게이트는 그 grader 의 **마지막** verdict 만 본다 |
 | `reviewer:fail` | `failed` | judge 의 설계 거부 |
 | `reviewer:pass` → `qa:revision` | `in-loop` | 판정은 **마지막** judge 이벤트 — 뒤의 revision 이 앞의 pass 를 지운다 (Reviewer→QA 사슬의 기본 재오픈 경로) |
-| `reviewer:fail` → `reviewer:pass` | `passed` | 같은 이유로 **반대 방향**도 성립 — 거부가 영구 낙인이 아니다 |
+| `reviewer:fail` → `test:pass` → `lint:pass` → `mutation:pass` → `reviewer:pass` | `passed` | 같은 이유로 **반대 방향**도 성립 — 거부가 영구 낙인이 아니다 |
 | `reviewer:revision` ×3 → `qa:fail` | `failed` | 설계 거부가 에스컬레이션보다 **먼저** — 예산이 소진돼도 판정이 `fail` 이면 REJECTED 다 |
 | `reviewer:fail` → `lint:pass` | `failed` | 게이트 통과가 판정을 지우지 않는다 |
 | `reviewer:revision` ×3 | `escalated` | 예산 소진 |
 | `test:revision` ×3 | `in-loop` | 결정론 재작업은 judge 예산을 쓰지 않는다 |
 | `reviewer:revision` ×3 → `architect:pass` | `in-loop` | architect 재검토가 예산을 갱신 |
-| `reviewer:revision` ×3 → `architect:pass` → `reviewer:revision` ×2 → `test:pass` → `reviewer:pass` | `passed` | 갱신 뒤 예산은 다시 3회 |
+| `reviewer:revision` ×3 → `architect:pass` → `reviewer:revision` ×2 → `test:pass` → `lint:pass` → `mutation:pass` → `reviewer:pass` | `passed` | 갱신 뒤 예산은 다시 3회 |
 | `architect:fail` | `failed` | 설계자의 설계 거부 (architect 의 고유 권한) |
+
+> **표의 모든 행이 judge `pass` 앞에 `test`·`lint`·`mutation` 을 깔고 있는 이유** (F042 AC7):
+> judge 의 `pass` 는 루프를 **닫는다**. 그런데 `_derive` 는 기록되지 않은 게이트를
+> `gates` 에 담지 않으므로, 안 돌린 게이트가 `gates_broken` 이 비는 것으로 나타나
+> **'통과' 로 읽혔다** — 실측(2026-11-24) 루프 15 중 `passed` 10, 그 중 결정론 기록이
+> **0건인 것이 8**. 그래서 `record` 가 필수 게이트 기록 없는 judge `pass` 를 **exit 1
+> 로 거부**한다. 표에 그 행이 없는 것은 그 이력이 더 이상 **만들어지지 않기** 때문이다.
+>
+> 필수는 **항상 돌릴 수 있는 셋**뿐이다. `design-review`·`qa-browser` 는 CLAUDE.md 의
+> 호출 기준대로 조건부로 남는다 — UI·IA 변경이 없으면 안 부르는 것이 맞다.
+>
+> 묻는 것은 **기록의 유무**이지 판정이 아니다. 게이트가 `revision` 으로 기록돼 있어도
+> `record` 는 받고, 그 다음은 `gates_broken` 이 본다. 그리고 정직하게: 이 도구는 아무것도
+> **실행하지 않는다**. 기록은 측정이 아니라 **주장**이고, 거짓 기록은 막지 못한다 —
+> 바뀐 것은 조용한 누락이 **보이는 주장**이 된 것뿐이다.
 
 ## 에스컬레이션을 푸는 법
 

@@ -33,10 +33,29 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 _LINT = _ROOT / ".claude" / "bin" / "lint.py"
 
-#: fixture 에 둘 변형 — 실제 이름이어야 `_CO_AXES` 멤버십이 성립한다
 #: fixture 변형 — **활성 셋**(2026-10-23 축소) + 동결 하나. 실제 이름이어야
 #: `_CO_AXES` 멤버십이 성립한다. 축은 이제 `d2`(localllm)·`atl`(vela) 둘뿐이다.
+#:
+#: **이름만 적고 배치는 적지 않는다** — 배치는 `_placement` 가 실트리에서 읽는다.
 _FIXTURE_VARIANTS = ("claude", "claude.loope", "claude.vela.v0.1", "localllm")
+
+_HT_REAL = _ROOT / "src" / "harness_template"
+
+
+def _placement(variant: str) -> tuple:
+    """fixture 트리에서 그 변형이 살 경로 조각 — **실트리 배치를 그대로 따른다**.
+
+    배치를 손으로 적지 않는 이유가 F042 의 사건 자체다: 2026-10-23 에 동결 트리가
+    `deprecated/` 로 가자 손으로 적힌 경로가 낡았고, 그걸 지키던 fixture 는 **옛
+    위치를 계속 지어** `check_freeze` 스캔 절반이 죽은 것을 못 봤다. 변이는 죽고
+    테스트는 초록이었는데 그 관측이 일어난 세계가 실트리에 없었다.
+
+    실트리를 읽으면 다음 이동에도 따라간다. 어긋나면 `tests/test_fixture_grounding.py`
+    가 **그 클래스 이름으로** 보고한다.
+    """
+    if (_HT_REAL / "deprecated" / variant / "harness").is_dir():
+        return ("deprecated", variant)
+    return (variant,)
 
 
 def _load_lint():
@@ -60,8 +79,8 @@ class _FixtureBase(unittest.TestCase):
         self._copy_lint_with_fixture_axes()
         self.ht = self.root / "src" / "harness_template"
         for v in _FIXTURE_VARIANTS:
-            (self.ht / v / "harness" / ".claude" / "agents").mkdir(parents=True)
-            (self.ht / v / "harness" / ".claude" / "commands").mkdir(parents=True)
+            (self._vroot(v) / ".claude" / "agents").mkdir(parents=True)
+            (self._vroot(v) / ".claude" / "commands").mkdir(parents=True)
         (self.root / ".claude" / "agents").mkdir(parents=True)
         (self.root / ".claude" / "commands").mkdir(parents=True)
         self._write_reviewer()
@@ -100,8 +119,12 @@ class _FixtureBase(unittest.TestCase):
         (self.root / ".claude" / "bin" / "lint.py").write_text(patched, encoding="utf-8")
 
     # ── fixture 작성 ─────────────────────────────────────────────────
+    def _vroot(self, variant: str) -> Path:
+        """fixture 트리에서 그 변형의 `harness/` — 배치는 실트리를 따른다."""
+        return self.ht.joinpath(*_placement(variant), "harness")
+
     def _put(self, variant: str | None, rel: str, text: str) -> Path:
-        base = self.root if variant is None else self.ht / variant / "harness"
+        base = self.root if variant is None else self._vroot(variant)
         p = base / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
@@ -136,7 +159,7 @@ class _FixtureBase(unittest.TestCase):
 
     def _write_freeze_manifest(self):
         files = {}
-        for q in sorted((self.ht / "claude").rglob("*")):
+        for q in sorted(self._vroot("claude").parent.rglob("*")):
             if q.is_file():
                 files[str(q.relative_to(self.root))] = {
                     "sha256": hashlib.sha256(q.read_bytes()).hexdigest(),
@@ -247,6 +270,12 @@ class OverlayFixture(_FixtureBase):
 
         동결을 축으로 모델링하면 "baseline 은 늘 달라야 한다" 가 되어 Karpathy 동기화가
         영구 금지된다. 그래서 별도 기전이고, 그 경계가 여기서 실측으로 남는다.
+
+        **무엇이 제외하는지 주의한다** (F042): 2026-10-23 이후 동결 변형은 `deprecated/`
+        에 살고, fixture 도 실배치를 따르므로 여기서 LINT-CO 를 막는 것은 `_CO_FROZEN`
+        이 아니라 **깊이**다(보관된 변형은 한 단 깊어 한 단 순회가 닿지 않는다). 즉 이
+        테스트는 `_CO_FROZEN` 을 관측하지 **않는다**. 그 분기는 동결 변형이 활성 위치로
+        되살아날 때만 도달하고, 그것을 고정하는 것이 `FrozenActiveLayoutTest` 다.
         """
         loop = (self.ht / "claude.loope" / "harness" / ".claude" / "agents" /
                 "reviewer.md").read_text(encoding="utf-8")
@@ -447,6 +476,76 @@ class DeprecatedStoreTest(_FixtureBase):
         self.assertNotIn("deprecated", out, "보관소가 검사 대상에 올라왔다")
 
 
+class FrozenActiveLayoutTest(_FixtureBase):
+    """`_CO_FROZEN` 이 막는 **유일한 입력** — 동결 변형이 **활성 위치**에 있을 때.
+
+    이 클래스는 실트리에 **없는 배치**를 일부러 짓는다. 그래서 아래
+    `INTENTIONAL_LAYOUT` 으로 **스스로 신고**한다 (ADR-025 결정 3 — 선언은 중앙 목록이
+    아니라 짓는 클래스에 둔다. 중앙에 두면 '어떤 테스트가 무엇을 짓는가' 에 목록이
+    둘이 된다). 선언을 지우면 `tests/test_fixture_grounding.py` 가 이 클래스 이름으로
+    보고하고, 반대로 fixture 를 실배치로 고치면 **선언이 낡았다고** 보고한다.
+
+    **왜 비실재를 짓는가** (F042 AC2): 2026-10-23 축소 이후 `_CO_FROZEN` 은 실배치에서
+    **도달 불가**다 — 동결 변형은 `deprecated/` 에 살고, `_co_collect` 는 보관소를 그보다
+    **먼저** 건너뛴다(`_CO_NON_VARIANT_DIRS`). 즉 `and d.name not in _CO_FROZEN` 절은
+    실트리에서 한 번도 평가되지 않는다. 그 분기를 살아 있게 **보이게** 하던 것이 정확히
+    옛 fixture 의 비실재 배치였고, 그것이 이 Feature 가 연 사건이다.
+
+    그래서 둘 중 하나를 골라야 했다 — 절을 지우거나, 도달하는 입력을 **선언하고** 두거나.
+    지우지 않은 이유: 동결 변형을 활성 위치로 되살리는 절차가 실재한다
+    (`src/harness_template/deprecated/README.md`). 되살리는 순간 LINT-CO 가 baseline 을
+    비교 대상으로 삼고, 그러면 "baseline 은 늘 달라야 한다" 가 되어 Karpathy 동기화가
+    영구 금지된다 — `_CO_FROZEN` 이 막는 것이 바로 그것이다. 되살릴 때 터지는 가드를
+    지금 지우면 되살리는 사람이 그 사실을 알 길이 없다.
+    """
+
+    #: 의도적 **비실재** 배치 → 사유 (ADR-025 결정 3). `tests/test_fixture_grounding.py`
+    #: 가 양방향으로 본다 — 선언 없는 어긋남도, 짓지 않는 선언도 보고한다.
+    INTENTIONAL_LAYOUT = {
+        "claude": "동결 변형을 **활성 위치로 되살리는** 절차"
+                  "(src/harness_template/deprecated/README.md)의 선행 동작을 고정한다. "
+                  "실트리에 그 배치는 없지만 복귀하면 생긴다 — `_CO_FROZEN` 이 막는 "
+                  "유일한 입력이고, 이 fixture 가 없으면 그 분기는 어느 변이에도 죽지 않는다.",
+    }
+
+    def _vroot(self, variant: str) -> Path:
+        """`claude` 만 **활성 위치**로 — 나머지는 실배치."""
+        if variant == "claude":
+            return self.ht / "claude" / "harness"
+        return super()._vroot(variant)
+
+    def _differ(self, variant: str, text: str):
+        """축 ∅ 파일(`keep.md`)을 그 변형에서만 갈라 놓는다."""
+        for prefix in _load_lint()._SCOPE_REQUIRED:
+            self._put(variant, f"{prefix}keep.md", text)
+
+    def test_fixture_가_동결_변형을_활성_위치에_짓는다(self):
+        """선언이 가리키는 **그 배치**를 실제로 짓는지 먼저 단언한다.
+
+        fixture 가 진짜로 만들어졌는지 묻지 않으면 아래 두 단언이 무엇에 대한
+        단언인지 알 수 없다 (F020 이 비싸게 배운 규율).
+        """
+        self.assertTrue((self.ht / "claude" / "harness").is_dir(),
+                        "활성 위치에 동결 트리를 짓지 못했다 — 선언이 가리키는 배치가 아니다")
+        self.assertFalse((self.ht / "deprecated" / "claude").exists(),
+                         "보관 위치에도 지었다 — 입력이 둘이면 무엇을 관측했는지 모른다")
+
+    def test_활성_위치의_동결_변형은_CO_에서_제외된다(self):
+        """변이 `_CO_FROZEN = ()` 가 이 테스트를 죽인다."""
+        self._differ("claude", "# keep\nphase0 라 원래 다르다\n")
+        blocks, out = self._run("LINT-CO")
+        self.assertEqual(blocks, [], f"LINT-CO 가 동결 변형을 비교 대상에 넣었다:\n{out}")
+
+    def test_같은_자리의_비동결_변형은_잡힌다(self):
+        """**공회전 방지** — 위 단언의 `[]` 가 '아무것도 스캔하지 않았다' 가 아님을 보인다.
+
+        이것이 없으면 스캔을 통째로 죽이는 변이에서 위 테스트가 함께 초록이 된다.
+        """
+        self._differ("claude.vela.v0.1", "# keep\n혼자 갈렸다\n")
+        blocks, out = self._run("LINT-CO")
+        self.assertTrue(blocks, f"활성 변형의 차이도 못 잡는다 — 스캔이 비었다:\n{out}")
+
+
 class RealTreeCoverageTest(unittest.TestCase):
     """AC3 의 **"미분류 0건"** 을 실트리에서 직접 단언한다.
 
@@ -543,8 +642,10 @@ class FreezeManifestTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root / ".claude" / "bin").mkdir(parents=True)
         shutil.copy2(_LINT, self.root / ".claude" / "bin" / "lint.py")
-        self.target = (self.root / "src" / "harness_template" / "claude" /
-                       "harness" / ".claude" / "agents" / "developer.md")
+        # 배치는 실트리를 따른다 (F042) — 손으로 적은 `claude/harness` 는 2026-10-23
+        # 이후 실트리에 없는 세계였고, 그 세계에서 죽은 변이는 관측이 아니었다.
+        self.target = (self.root / "src" / "harness_template").joinpath(
+            *_placement("claude"), "harness", ".claude", "agents", "developer.md")
         self.target.parent.mkdir(parents=True)
         self.target.write_text("# developer\n## Simplicity First\n본문\n", encoding="utf-8")
         self._manifest("karpathy")
@@ -644,24 +745,23 @@ class FreezeManifestTest(unittest.TestCase):
 
         변이: `check_freeze` 에 "활성 트리에 없으면 INFO 로 조기 반환" 을 되돌리면
         이 테스트가 떨어진다.
+
+        **F042 이후**: 전 판은 fixture 를 활성 위치에 짓고 테스트 안에서 `deprecated/`
+        로 옮겼다. 지금은 `setUp` 이 처음부터 실배치(보관)로 짓는다 — 재현하려는 조건
+        ("동결 트리가 활성 위치에 **없다**") 이 곧 실트리의 조건이기 때문이다. 옮기는
+        동작을 테스트 본문에 두면 그 배치는 `test_fixture_grounding` 의 관측 밖이고
+        (그 파일이 `setUp` 만 본다), 무엇보다 **실트리에 없는 출발점**을 다시 만든다.
         """
-        # 트리째 **옮긴다** (`git mv` 와 같은 모양). 파일만 옮기면 빈 `claude/harness/`
-        # 가 남아 `is_dir()` 이 참이고, 조기 반환 변이가 **생존한다** — 실제로 처음
-        # 판이 그랬다. 재현하려는 조건은 "동결 트리가 활성 위치에 **없다**" 이다.
         ht = self.root / "src" / "harness_template"
-        (ht / "deprecated").mkdir(parents=True)
-        (ht / "claude").rename(ht / "deprecated" / "claude")
-        self.assertFalse((ht / "claude").exists(), "fixture 가 이동을 재현하지 못했다")
-        moved = (ht / "deprecated" / "claude" / "harness" / ".claude" /
-                 "agents" / "developer.md")
-        self.assertTrue(moved.is_file())
-        self.target = moved
-        self._manifest("karpathy")      # 경로만 새 위치로, 해시는 그대로
+        self.assertFalse((ht / "claude").exists(),
+                         "fixture 가 동결 트리를 활성 위치에 지었다 — 실배치가 아니다")
+        self.assertTrue(self.target.is_file(), "보관 배치에 동결 파일이 없다")
         self.assertEqual(self._blocks(), [], "보관소의 동결 파일을 검사하지 않았다")
 
         # 그리고 **그 자리에서 바뀌면 여전히 BLOCK 이어야** 한다 — 위 단언만으로는
         # "아무것도 안 보고 통과" 와 구별되지 않는다 (기준선이 깨끗한 것과 같은 모양).
-        moved.write_text("# developer\n## Simplicity First\n누가 손댔다\n", encoding="utf-8")
+        self.target.write_text("# developer\n## Simplicity First\n누가 손댔다\n",
+                               encoding="utf-8")
         blocks = self._blocks()
         self.assertTrue(blocks, "보관소 안의 동결 파일이 바뀌었는데 통과했다")
         self.assertIn("동결 파일이 바뀌었다", "\n".join(blocks))
@@ -954,8 +1054,11 @@ class ScopeWiringTest(unittest.TestCase):
 class ScopeWitnessFixtureTest(unittest.TestCase):
     """증인 경로를 **실제 검사기**에 태운다 — 데이터 순회만으로는 동작을 못 본다."""
 
-    #: 두 변형이면 분할 비교가 성립한다
-    _V = ("claude.gstack", "claude.loope")
+    #: 두 변형이면 분할 비교가 성립한다 — **활성** 둘이어야 한다 (F042).
+    #: 전 판은 `claude.gstack` 를 썼는데 그것은 2026-10-23 부터 `deprecated/` 에 살고,
+    #: 보관된 변형은 한 단 깊어 `_co_collect` 의 한 단 순회가 **닿지 않는다**. 활성
+    #: 위치에 지어 놓고 "검사기에 태웠다" 고 적고 있었던 셈이다.
+    _V = ("claude.loope", "claude.vela.v0.1")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1420,7 +1523,9 @@ class FreezeManifestShapeTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root / ".claude" / "bin").mkdir(parents=True)
         shutil.copy2(_LINT, self.root / ".claude" / "bin" / "lint.py")
-        (self.root / "src" / "harness_template" / "claude" / "harness").mkdir(parents=True)
+        # 배치는 실트리를 따른다 (F042) — 동결 트리는 2026-10-23 부터 `deprecated/` 다
+        (self.root / "src" / "harness_template").joinpath(
+            *_placement("claude"), "harness").mkdir(parents=True)
 
     def tearDown(self):
         self.tmp.cleanup()
