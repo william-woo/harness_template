@@ -1,4 +1,4 @@
-"""LINT-CO · LINT-FREEZE — 내용 오버레이와 동결 스냅샷의 가드 (F021 / ADR-015 결정 5·6).
+"""LINT-CO — 공유 파일 **안**의 변형군별 사본 가드 (F021 / ADR-015 결정 5).
 
 이 묶음이 지켜야 하는 것은 **양방향**이다:
 
@@ -36,26 +36,10 @@ _LINT = _ROOT / ".claude" / "bin" / "lint.py"
 #: fixture 변형 — **활성 셋**(2026-10-23 축소) + 동결 하나. 실제 이름이어야
 #: `_CO_AXES` 멤버십이 성립한다. 축은 이제 `d2`(localllm)·`atl`(vela) 둘뿐이다.
 #:
-#: **이름만 적고 배치는 적지 않는다** — 배치는 `_placement` 가 실트리에서 읽는다.
-_FIXTURE_VARIANTS = ("claude", "claude.loope", "claude.vela.v0.1", "localllm")
-
-_HT_REAL = _ROOT / "src" / "harness_template"
-
-
-def _placement(variant: str) -> tuple:
-    """fixture 트리에서 그 변형이 살 경로 조각 — **실트리 배치를 그대로 따른다**.
-
-    배치를 손으로 적지 않는 이유가 F042 의 사건 자체다: 2026-10-23 에 동결 트리가
-    `deprecated/` 로 가자 손으로 적힌 경로가 낡았고, 그걸 지키던 fixture 는 **옛
-    위치를 계속 지어** `check_freeze` 스캔 절반이 죽은 것을 못 봤다. 변이는 죽고
-    테스트는 초록이었는데 그 관측이 일어난 세계가 실트리에 없었다.
-
-    실트리를 읽으면 다음 이동에도 따라간다. 어긋나면 `tests/test_fixture_grounding.py`
-    가 **그 클래스 이름으로** 보고한다.
-    """
-    if (_HT_REAL / "deprecated" / variant / "harness").is_dir():
-        return ("deprecated", variant)
-    return (variant,)
+#: 배치는 적지 않는다 — 활성 변형은 템플릿 루트 **바로 아래** 한 자리뿐이다 (F048 이
+#: `deprecated/` 보관소를 폐지했다). 다시 두 자리가 되면 손으로 고치는 것이 아니라
+#: `tests/test_fixture_grounding.py` 가 **이 클래스 이름으로** 어긋남을 보고한다.
+_FIXTURE_VARIANTS = ("claude.loope", "claude.vela.v0.1", "localllm")
 
 
 def _load_lint():
@@ -85,13 +69,10 @@ class _FixtureBase(unittest.TestCase):
         (self.root / ".claude" / "commands").mkdir(parents=True)
         self._write_reviewer()
         self._write_retro()
-        self._write_freeze_manifest()
         # 양의 목록(`_SCOPE_REQUIRED`)을 만족시킨다 — 안 채우면 모든 케이스가
         # "경로류가 비었다" BLOCK 에 묻혀 fixture 가 아무것도 구별하지 못한다.
         for prefix in _load_lint()._SCOPE_REQUIRED:
             for v in _FIXTURE_VARIANTS:
-                if v == "claude":
-                    continue        # 동결 변형은 LINT-CO 참여 대상이 아니다
                 self._put(v, f"{prefix}keep.md", "same\n")
 
     def tearDown(self):
@@ -121,7 +102,7 @@ class _FixtureBase(unittest.TestCase):
     # ── fixture 작성 ─────────────────────────────────────────────────
     def _vroot(self, variant: str) -> Path:
         """fixture 트리에서 그 변형의 `harness/` — 배치는 실트리를 따른다."""
-        return self.ht.joinpath(*_placement(variant), "harness")
+        return self.ht / variant / "harness"
 
     def _put(self, variant: str | None, rel: str, text: str) -> Path:
         base = self.root if variant is None else self._vroot(variant)
@@ -142,7 +123,6 @@ class _FixtureBase(unittest.TestCase):
         self._put("claude.loope", ".claude/agents/reviewer.md", base)
         self._put("localllm", ".claude/agents/reviewer.md", base + "상대경로 우선\n")
         self._put("claude.vela.v0.1", ".claude/agents/reviewer.md", base + "ADR-023\n")
-        self._put("claude", ".claude/agents/reviewer.md", "# reviewer\nphase0\n")   # 동결
 
     def _write_retro(self):
         """축 {d2} — 프로필 `(base)` 가 3 보유인 유일한 파일.
@@ -155,17 +135,6 @@ class _FixtureBase(unittest.TestCase):
         for v in (None, "claude.loope", "claude.vela.v0.1"):
             self._put(v, ".claude/commands/retro.md", base)
         self._put("localllm", ".claude/commands/retro.md", base + "로컬 LLM 주석\n")
-        self._put("claude", ".claude/commands/retro.md", "# retro\nphase0\n")
-
-    def _write_freeze_manifest(self):
-        files = {}
-        for q in sorted(self._vroot("claude").parent.rglob("*")):
-            if q.is_file():
-                files[str(q.relative_to(self.root))] = {
-                    "sha256": hashlib.sha256(q.read_bytes()).hexdigest(),
-                    "reason": "phase0"}
-        (self.root / ".claude" / "freeze-manifest.json").write_text(
-            json.dumps({"files": files}, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # ── 실행 ─────────────────────────────────────────────────────────
     def _run(self, checker: str) -> tuple:
@@ -196,7 +165,7 @@ class OverlayFixture(_FixtureBase):
                          "fixture 가 중첩됐다 — 기준선이 거짓 BLOCK 을 낸다")
         self.assertTrue((self.ht / "claude.loope" / "harness" / ".claude" /
                          "agents" / "reviewer.md").is_file())
-        for checker in ("LINT-CO", "LINT-FREEZE"):
+        for checker in ("LINT-CO",):
             blocks, out = self._run(checker)
             self.assertEqual(blocks, [], f"{checker} 기준선이 깨끗하지 않다:\n{out}")
         out = self._run("LINT-CO")[1]
@@ -218,8 +187,6 @@ class OverlayFixture(_FixtureBase):
         dep = self.ht / "deprecated"
         dep.mkdir(parents=True, exist_ok=True)
         for v in _FIXTURE_VARIANTS:
-            if v == "claude":
-                continue            # 동결 변형은 원래 CO 참여 대상이 아니다
             (self.ht / v).rename(dep / v)
         blocks, out = self._run("LINT-CO")
         self.assertTrue(blocks, f"비교할 사본이 없는데 조용히 통과했다:\n{out}")
@@ -265,29 +232,8 @@ class OverlayFixture(_FixtureBase):
         self.assertIn("오버레이 소실", "\n".join(blocks))
 
     # ── M2: LINT-CO 가 **못 잡는다**는 사실을 고정한다 ───────────────
-    def test_M2_baseline_덮어쓰기는_CO_가_아니라_FREEZE_가_잡는다(self):
-        """역할 분담을 고정한다 — 둘을 한 검사기로 합치려는 다음 사람을 위해.
-
-        동결을 축으로 모델링하면 "baseline 은 늘 달라야 한다" 가 되어 Karpathy 동기화가
-        영구 금지된다. 그래서 별도 기전이고, 그 경계가 여기서 실측으로 남는다.
-
-        **무엇이 제외하는지 주의한다** (F042): 2026-10-23 이후 동결 변형은 `deprecated/`
-        에 살고, fixture 도 실배치를 따르므로 여기서 LINT-CO 를 막는 것은 `_CO_FROZEN`
-        이 아니라 **깊이**다(보관된 변형은 한 단 깊어 한 단 순회가 닿지 않는다). 즉 이
-        테스트는 `_CO_FROZEN` 을 관측하지 **않는다**. 그 분기는 동결 변형이 활성 위치로
-        되살아날 때만 도달하고, 그것을 고정하는 것이 `FrozenActiveLayoutTest` 다.
-        """
-        loop = (self.ht / "claude.loope" / "harness" / ".claude" / "agents" /
-                "reviewer.md").read_text(encoding="utf-8")
-        self._put("claude", ".claude/agents/reviewer.md", loop)
-        co_blocks, _ = self._run("LINT-CO")
-        self.assertEqual(co_blocks, [], "LINT-CO 가 동결 변형을 보고 있다 — 참여 제외여야 한다")
-        fz_blocks, out = self._run("LINT-FREEZE")
-        self.assertTrue(fz_blocks, f"동결 위반이 잡히지 않았다:\n{out}")
-        self.assertIn("동결 파일이 바뀌었다", "\n".join(fz_blocks))
-
     # ── N1: 음성 대조 — 이것이 통과해야 설계가 성립한다 ──────────────
-    def test_N1_모든_비동결_사본에_같은_수정은_통과한다(self):
+    def test_N1_모든_사본에_같은_수정은_통과한다(self):
         """**이 테스트를 빼면 안 된다.**
 
         기대 해시 표였다면 여기서 갈래 수만큼 틀어진다. 파생 분할을 고른 이유가
@@ -476,76 +422,6 @@ class DeprecatedStoreTest(_FixtureBase):
         self.assertNotIn("deprecated", out, "보관소가 검사 대상에 올라왔다")
 
 
-class FrozenActiveLayoutTest(_FixtureBase):
-    """`_CO_FROZEN` 이 막는 **유일한 입력** — 동결 변형이 **활성 위치**에 있을 때.
-
-    이 클래스는 실트리에 **없는 배치**를 일부러 짓는다. 그래서 아래
-    `INTENTIONAL_LAYOUT` 으로 **스스로 신고**한다 (ADR-025 결정 3 — 선언은 중앙 목록이
-    아니라 짓는 클래스에 둔다. 중앙에 두면 '어떤 테스트가 무엇을 짓는가' 에 목록이
-    둘이 된다). 선언을 지우면 `tests/test_fixture_grounding.py` 가 이 클래스 이름으로
-    보고하고, 반대로 fixture 를 실배치로 고치면 **선언이 낡았다고** 보고한다.
-
-    **왜 비실재를 짓는가** (F042 AC2): 2026-10-23 축소 이후 `_CO_FROZEN` 은 실배치에서
-    **도달 불가**다 — 동결 변형은 `deprecated/` 에 살고, `_co_collect` 는 보관소를 그보다
-    **먼저** 건너뛴다(`_CO_NON_VARIANT_DIRS`). 즉 `and d.name not in _CO_FROZEN` 절은
-    실트리에서 한 번도 평가되지 않는다. 그 분기를 살아 있게 **보이게** 하던 것이 정확히
-    옛 fixture 의 비실재 배치였고, 그것이 이 Feature 가 연 사건이다.
-
-    그래서 둘 중 하나를 골라야 했다 — 절을 지우거나, 도달하는 입력을 **선언하고** 두거나.
-    지우지 않은 이유: 동결 변형을 활성 위치로 되살리는 절차가 실재한다
-    (`src/harness_template/deprecated/README.md`). 되살리는 순간 LINT-CO 가 baseline 을
-    비교 대상으로 삼고, 그러면 "baseline 은 늘 달라야 한다" 가 되어 Karpathy 동기화가
-    영구 금지된다 — `_CO_FROZEN` 이 막는 것이 바로 그것이다. 되살릴 때 터지는 가드를
-    지금 지우면 되살리는 사람이 그 사실을 알 길이 없다.
-    """
-
-    #: 의도적 **비실재** 배치 → 사유 (ADR-025 결정 3). `tests/test_fixture_grounding.py`
-    #: 가 양방향으로 본다 — 선언 없는 어긋남도, 짓지 않는 선언도 보고한다.
-    INTENTIONAL_LAYOUT = {
-        "claude": "동결 변형을 **활성 위치로 되살리는** 절차"
-                  "(src/harness_template/deprecated/README.md)의 선행 동작을 고정한다. "
-                  "실트리에 그 배치는 없지만 복귀하면 생긴다 — `_CO_FROZEN` 이 막는 "
-                  "유일한 입력이고, 이 fixture 가 없으면 그 분기는 어느 변이에도 죽지 않는다.",
-    }
-
-    def _vroot(self, variant: str) -> Path:
-        """`claude` 만 **활성 위치**로 — 나머지는 실배치."""
-        if variant == "claude":
-            return self.ht / "claude" / "harness"
-        return super()._vroot(variant)
-
-    def _differ(self, variant: str, text: str):
-        """축 ∅ 파일(`keep.md`)을 그 변형에서만 갈라 놓는다."""
-        for prefix in _load_lint()._SCOPE_REQUIRED:
-            self._put(variant, f"{prefix}keep.md", text)
-
-    def test_fixture_가_동결_변형을_활성_위치에_짓는다(self):
-        """선언이 가리키는 **그 배치**를 실제로 짓는지 먼저 단언한다.
-
-        fixture 가 진짜로 만들어졌는지 묻지 않으면 아래 두 단언이 무엇에 대한
-        단언인지 알 수 없다 (F020 이 비싸게 배운 규율).
-        """
-        self.assertTrue((self.ht / "claude" / "harness").is_dir(),
-                        "활성 위치에 동결 트리를 짓지 못했다 — 선언이 가리키는 배치가 아니다")
-        self.assertFalse((self.ht / "deprecated" / "claude").exists(),
-                         "보관 위치에도 지었다 — 입력이 둘이면 무엇을 관측했는지 모른다")
-
-    def test_활성_위치의_동결_변형은_CO_에서_제외된다(self):
-        """변이 `_CO_FROZEN = ()` 가 이 테스트를 죽인다."""
-        self._differ("claude", "# keep\nphase0 라 원래 다르다\n")
-        blocks, out = self._run("LINT-CO")
-        self.assertEqual(blocks, [], f"LINT-CO 가 동결 변형을 비교 대상에 넣었다:\n{out}")
-
-    def test_같은_자리의_비동결_변형은_잡힌다(self):
-        """**공회전 방지** — 위 단언의 `[]` 가 '아무것도 스캔하지 않았다' 가 아님을 보인다.
-
-        이것이 없으면 스캔을 통째로 죽이는 변이에서 위 테스트가 함께 초록이 된다.
-        """
-        self._differ("claude.vela.v0.1", "# keep\n혼자 갈렸다\n")
-        blocks, out = self._run("LINT-CO")
-        self.assertTrue(blocks, f"활성 변형의 차이도 못 잡는다 — 스캔이 비었다:\n{out}")
-
-
 class RealTreeCoverageTest(unittest.TestCase):
     """AC3 의 **"미분류 0건"** 을 실트리에서 직접 단언한다.
 
@@ -634,237 +510,6 @@ class RealTreeCoverageTest(unittest.TestCase):
         self.assertEqual(dead, [], f"죽은 축 선언: {dead}")
 
 
-class FreezeManifestTest(unittest.TestCase):
-    """`LINT-FREEZE` 의 사유 검증 — 해시만으로는 사유 날조를 못 본다."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        (self.root / ".claude" / "bin").mkdir(parents=True)
-        shutil.copy2(_LINT, self.root / ".claude" / "bin" / "lint.py")
-        # 배치는 실트리를 따른다 (F042) — 손으로 적은 `claude/harness` 는 2026-10-23
-        # 이후 실트리에 없는 세계였고, 그 세계에서 죽은 변이는 관측이 아니었다.
-        self.target = (self.root / "src" / "harness_template").joinpath(
-            *_placement("claude"), "harness", ".claude", "agents", "developer.md")
-        self.target.parent.mkdir(parents=True)
-        self.target.write_text("# developer\n## Simplicity First\n본문\n", encoding="utf-8")
-        self._manifest("karpathy")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def _manifest(self, reason: str, sha: str | None = None):
-        (self.root / ".claude" / "freeze-manifest.json").write_text(json.dumps({
-            "files": {str(self.target.relative_to(self.root)): {
-                "sha256": sha or hashlib.sha256(self.target.read_bytes()).hexdigest(),
-                "reason": reason}}}, ensure_ascii=False), encoding="utf-8")
-
-    def _blocks(self) -> list:
-        res = subprocess.run(
-            [sys.executable, str(self.root / ".claude" / "bin" / "lint.py"),
-             "check", "--only", "LINT-FREEZE"],
-            capture_output=True, text=True, cwd=str(self.root))
-        return [ln for ln in res.stdout.splitlines() if "| BLOCK |" in ln]
-
-    def test_기준선은_통과한다(self):
-        self.assertEqual(self._blocks(), [])
-
-    def test_허용되지_않은_사유는_거부된다(self):
-        self._manifest("because-i-said-so")
-        self.assertIn("사유가 허용값이 아니다", "\n".join(self._blocks()))
-
-    def test_karpathy_사유인데_4원칙이_없으면_거부된다(self):
-        """사유가 거짓인 경우 — 해시만 보면 통과한다.
-
-        `must_contain` 앵커라 리워딩되면 **시끄럽게** 실패한다. `must_not_contain`
-        이었다면 조용히 vacuous 가 됐을 것이다.
-        """
-        self.target.write_text("# developer\n아무 원칙도 없다\n", encoding="utf-8")
-        self._manifest("karpathy")
-        self.assertIn("4원칙 제목이 하나도 없다", "\n".join(self._blocks()))
-
-    def test_동결_파일이_사라지면_BLOCK_이다(self):
-        """매니페스트는 그대로인데 파일만 빠져나간 모양 — 해시 대조가 **할 일이 없어진다**.
-
-        옮기기(`git mv`)로 재현한다. 파일이 없으면 해시 비교 자체가 성립하지 않으므로
-        "바뀌었다" 판정이 이 경우를 덮어 주지 않는다 — 별도 판정이고, 그래서 별도
-        테스트가 필요하다 (BLOCK→INFO 변이가 생존했다).
-        """
-        self.target.rename(self.root / "moved-away.md")
-        self.assertFalse(self.target.exists(), "fixture 가 이동을 재현하지 못했다")
-        blocks = self._blocks()
-        self.assertTrue(blocks, "동결 파일이 사라졌는데 통과했다")
-        self.assertIn("동결 파일이 사라졌다", "\n".join(blocks))
-
-    def test_동결_트리에_심볼릭_링크가_있으면_BLOCK_이다(self):
-        """링크는 해시 대조를 **우회**한다 — 가리키는 곳을 바꾸면 내용이 따라 바뀐다.
-
-        `LINT-SSOT`·`LINT-CO` 와 정책을 통일한 판정이다 (같은 위험에 검사기마다 정책이
-        다르면 약한 쪽으로 샌다). 메시지를 이름으로 못 박는 이유: 링크 판정을 지우면
-        `is_file()` 이 링크를 따라가 "매니페스트에 없는 파일" 로 **다른** BLOCK 이 나므로,
-        "BLOCK 이 있다" 만 보면 이 판정이 사라진 것을 구별하지 못한다.
-        """
-        (self.target.parent / "linked.md").symlink_to(self.target)
-        blocks = self._blocks()
-        self.assertIn("심볼릭 링크", "\n".join(blocks),
-                      "동결 트리의 링크가 조용히 지나갔다 — 해시 대조를 우회한다")
-
-    def test_매니페스트에_없는_동결_파일이_있으면_거부된다(self):
-        """새로 들어온 파일은 동결 밖이라 아무 가드도 보지 않는다."""
-        (self.target.parent / "slipped-in.md").write_text("몰래", encoding="utf-8")
-        self.assertIn("매니페스트에 없는 파일", "\n".join(self._blocks()))
-
-    def test_동결_밀반입은_중간_디렉토리_이름으로_숨을_수_없다(self):
-        """같은 bare-name 구멍이 `LINT-SSOT`·`LINT-CO`·`LINT-FREEZE` 에 **각각** 났다.
-
-        각자 손으로 적었기 때문이고, 그래서 하나의 표로 모았다. 실측: 전에는
-        `agents/evil.md` 는 BLOCK 인데 그 아래 `state/`·`node_modules/`·
-        `.pytest_cache/` 를 한 겹 끼우면 전부 **0 BLOCK** 이었다.
-        """
-        base = self.target.parent
-        for mid in ("", "state/", "node_modules/", ".pytest_cache/"):
-            with self.subTest(mid=mid or "(루트)"):
-                d = base / mid if mid else base
-                d.mkdir(parents=True, exist_ok=True)
-                (d / "slipped.md").write_text("몰래", encoding="utf-8")
-                try:
-                    self.assertIn("매니페스트에 없는 파일", "\n".join(self._blocks()),
-                                  f"'{mid}' 를 끼우니 밀반입이 숨었다")
-                finally:
-                    (d / "slipped.md").unlink()
-
-    def test_보관소로_옮겨도_동결은_계속_강제된다(self):
-        """**보관과 동결은 서로 끄지 않는다.**
-
-        2026-10-23 에 baseline 을 `deprecated/` 로 옮기면서 이 검사기를 "동결 대상이
-        활성 트리에 없다" 는 이유로 INFO 로 내렸다. **틀린 판단이었다** — 매니페스트
-        53 경로의 해시가 접두만 바꾸면 53/53 그대로 맞았다. 공짜 가드를 버린 것이다.
-
-        보관소가 면제받는 것은 **drift 검사**("뒤처졌는가")뿐이고, 동결은 반대 방향의
-        사실("바뀌면 안 된다")이다. 아무도 손대지 않을 곳일수록 그 가드는 싸다.
-
-        변이: `check_freeze` 에 "활성 트리에 없으면 INFO 로 조기 반환" 을 되돌리면
-        이 테스트가 떨어진다.
-
-        **F042 이후**: 전 판은 fixture 를 활성 위치에 짓고 테스트 안에서 `deprecated/`
-        로 옮겼다. 지금은 `setUp` 이 처음부터 실배치(보관)로 짓는다 — 재현하려는 조건
-        ("동결 트리가 활성 위치에 **없다**") 이 곧 실트리의 조건이기 때문이다. 옮기는
-        동작을 테스트 본문에 두면 그 배치는 `test_fixture_grounding` 의 관측 밖이고
-        (그 파일이 `setUp` 만 본다), 무엇보다 **실트리에 없는 출발점**을 다시 만든다.
-        """
-        ht = self.root / "src" / "harness_template"
-        self.assertFalse((ht / "claude").exists(),
-                         "fixture 가 동결 트리를 활성 위치에 지었다 — 실배치가 아니다")
-        self.assertTrue(self.target.is_file(), "보관 배치에 동결 파일이 없다")
-        self.assertEqual(self._blocks(), [], "보관소의 동결 파일을 검사하지 않았다")
-
-        # 그리고 **그 자리에서 바뀌면 여전히 BLOCK 이어야** 한다 — 위 단언만으로는
-        # "아무것도 안 보고 통과" 와 구별되지 않는다 (기준선이 깨끗한 것과 같은 모양).
-        self.target.write_text("# developer\n## Simplicity First\n누가 손댔다\n",
-                               encoding="utf-8")
-        blocks = self._blocks()
-        self.assertTrue(blocks, "보관소 안의 동결 파일이 바뀌었는데 통과했다")
-        self.assertIn("동결 파일이 바뀌었다", "\n".join(blocks))
-
-    def test_매니페스트가_비었으면_공회전하지_않는다(self):
-        (self.root / ".claude" / "freeze-manifest.json").write_text(
-            json.dumps({"files": {}}), encoding="utf-8")
-        self.assertIn("공회전", "\n".join(self._blocks()))
-
-
-class FreezeArchivedLayoutTest(unittest.TestCase):
-    """보관 배치에서 **스캔**이 닿는가 (F021 QA 차단 1).
-
-    `FreezeManifestTest.test_보관소로_옮겨도_동결은_계속_강제된다` 는 이동 후 **해시**가
-    계속 맞는지만 본다. 그래서 2026-10-23 이후 **스캔 절반이 죽어 있는 것을 못 봤다** —
-    "매니페스트에 없는 파일"·symlink 스캔의 루트가 `(_HT/"claude"/"harness",
-    _HT/"openai"/"harness")` 리터럴 쌍이라, 트리가 `deprecated/` 로 가자 `is_dir()` 이
-    False 가 되어 `continue` 로 조용히 빠졌다. 실측: 보관된 baseline 에 loop 오버레이
-    파일과 symlink 를 넣어도 `lint --strict` 가 **exit 0**.
-
-    그걸 지키던 테스트가 초록이었던 이유는 **fixture 를 옛 위치에 지었기** 때문이다.
-    변이가 죽어도 fixture 가 실배치와 다르면 "관측됐다" 는 거짓이다 (rubric Q3).
-    그래서 이 클래스는 처음부터 **보관 배치로** 짓는다.
-    """
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        (self.root / ".claude" / "bin").mkdir(parents=True)
-        shutil.copy2(_LINT, self.root / ".claude" / "bin" / "lint.py")
-        self.base = (self.root / "src" / "harness_template" / "deprecated" /
-                     "claude" / "harness" / ".claude" / "agents")
-        self.base.mkdir(parents=True)
-        self.target = self.base / "developer.md"
-        self.target.write_text("# developer\n## Simplicity First\n본문\n", encoding="utf-8")
-        self._write_manifest()
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def _write_manifest(self, extra: dict | None = None):
-        files = {str(self.target.relative_to(self.root)): {
-            "sha256": hashlib.sha256(self.target.read_bytes()).hexdigest(),
-            "reason": "karpathy"}}
-        files.update(extra or {})
-        (self.root / ".claude" / "freeze-manifest.json").write_text(
-            json.dumps({"files": files}, ensure_ascii=False), encoding="utf-8")
-
-    def _blocks(self) -> list:
-        res = subprocess.run(
-            [sys.executable, str(self.root / ".claude" / "bin" / "lint.py"),
-             "check", "--only", "LINT-FREEZE"],
-            capture_output=True, text=True, cwd=str(self.root))
-        return [ln for ln in res.stdout.splitlines() if "| BLOCK |" in ln]
-
-    def test_보관_배치의_기준선은_통과한다(self):
-        """음성 대조 — 보관 배치 자체가 BLOCK 을 내지는 않는다."""
-        self.assertEqual(self._blocks(), [])
-
-    def test_보관된_동결_트리의_새_파일이_BLOCK_이다(self):
-        """스캔 루트가 옛 리터럴이면 이 파일이 **보이지 않는다**."""
-        (self.base / "evil.md").write_text("smuggled\n", encoding="utf-8")
-        self.assertIn("매니페스트에 없는 파일", "\n".join(self._blocks()))
-
-    def test_보관된_동결_트리의_symlink_가_BLOCK_이다(self):
-        (self.base / "linked.md").symlink_to("developer.md")
-        self.assertIn("심볼릭 링크", "\n".join(self._blocks()))
-
-    def test_루트를_하나도_도출하지_못하면_BLOCK_이다(self):
-        """스캔이 **통째로 비는** 경우 — 조용히 0 BLOCK 이 되면 안 된다.
-
-        루트는 경로에서 `harness` 세그먼트를 찾아 도출한다. 매니페스트가 비지 않았는데
-        그 세그먼트를 가진 경로가 하나도 없으면 `roots` 가 공집합이 되고, 그러면
-        "매니페스트에 없는 파일" 가드가 **아무것도 보지 않는다**. 해시 검사는 그대로
-        통과하므로 겉보기 PASS 가 된다 — 이 사건의 원형(해시는 맞고 스캔은 죽음)이
-        도출로 바꾼 뒤에도 같은 모양으로 재현될 수 있는 자리다.
-
-        이 테스트가 없던 동안 `mutation_guard --base <리뷰 base>` 가 생존 1 · exit 1 이었다
-        (F021 4차 에스컬레이션 진단). fail-open 을 닫으려고 넣은 fail-closed 판정 자신이
-        무관측이었다.
-        """
-        target = self.root / "frozen.md"
-        target.write_text("# frozen\n", encoding="utf-8")
-        (self.root / ".claude" / "freeze-manifest.json").write_text(json.dumps({
-            "files": {"frozen.md": {
-                "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
-                "reason": "phase0"}}}, ensure_ascii=False), encoding="utf-8")
-        out = "\n".join(self._blocks())
-        self.assertIn("동결 트리 루트를 도출하지 못했다", out,
-                      f"스캔 루트가 공집합인데 조용하다 — 가드가 0 이 된다:\n{out}")
-
-    def test_매니페스트가_가리키는_트리가_없으면_건너뛰지_않고_BLOCK_이다(self):
-        """못 읽은 것을 '깨끗하다' 로 읽지 않는다 (rubric M3).
-
-        전 판의 `if not base.is_dir(): continue` 한 줄이 가드를 통째로 끈 지점이다.
-        """
-        self._write_manifest({
-            "src/harness_template/deprecated/ghost/harness/.claude/agents/x.md":
-                {"sha256": "0" * 64, "reason": "phase0"}})
-        out = "\n".join(self._blocks())
-        self.assertIn("동결 트리가 디렉토리가 아니다", out,
-                      f"매니페스트가 없는 트리를 가리키는데 조용하다:\n{out}")
-
 
 class ScopeRuleTableTest(unittest.TestCase):
     """제외 **규칙 표**를 순회한다 — F021 AC6 의 본체.
@@ -923,7 +568,7 @@ class ScopeRuleTableTest(unittest.TestCase):
         """내용 디렉토리를 `anydir` 로 두면 전혀 다른 경로가 함께 사라진다.
 
         `docs/design/` 이 `design` 이라는 이름 하나로 통째로 빠진 것이 그 사고였고,
-        같은 결함이 `LINT-SSOT`·`LINT-CO`·`LINT-FREEZE` 에 **각각** 났다.
+        같은 결함이 `LINT-SSOT`·`LINT-CO`·(은퇴한) `LINT-FREEZE` 에 **각각** 났다.
         """
         allowed = {"__pycache__", ".git", "node_modules", ".pytest_cache",
                    ".venv", ".mypy_cache"}
@@ -1475,7 +1120,7 @@ class GateFailureTest(unittest.TestCase):
 
     #: 게이트여야 하는 검사기 — **여기 적는 것이 계약이다.** 코드의 `_GATE_CHECKERS`
     #: 와 양방향으로 대조하므로, 한쪽만 고치면 이 이름으로 실패한다.
-    _EXPECTED_GATES = {"LINT-SSOT", "LINT-MR", "LINT-CO", "LINT-FREEZE",
+    _EXPECTED_GATES = {"LINT-SSOT", "LINT-MR", "LINT-CO",
                        "LINT-ATL", "LINT-DOC"}
 
     def test_게이트_집합이_계약과_같다(self):
@@ -1509,71 +1154,6 @@ class GateFailureTest(unittest.TestCase):
         self.assertEqual(code, 0, f"비게이트 검사기가 게이트처럼 막았다:\n{out}")
         self.assertIn("| INFO |", out)
 
-
-class FreezeManifestShapeTest(unittest.TestCase):
-    """매니페스트 **손상 3종** — 문법이 맞아도 모양이 틀리면 전면 거부다 (ADR-015 결정 6).
-
-    `[]` 는 전에 `.get()` 에서 AttributeError 를 냈고, 그것이 INFO 로 강등돼 `--strict`
-    가 **exit 0** 이었다. 두 수정(형태 검사 · 게이트 예외 BLOCK)이 서로를 가리므로
-    **메시지 수준**으로 각각 고정한다.
-    """
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        (self.root / ".claude" / "bin").mkdir(parents=True)
-        shutil.copy2(_LINT, self.root / ".claude" / "bin" / "lint.py")
-        # 배치는 실트리를 따른다 (F042) — 동결 트리는 2026-10-23 부터 `deprecated/` 다
-        (self.root / "src" / "harness_template").joinpath(
-            *_placement("claude"), "harness").mkdir(parents=True)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def _check(self) -> tuple:
-        """매니페스트를 **쓰지 않고** 돌린다 — 파일 부재 자체가 입력인 경우가 있다."""
-        res = subprocess.run([sys.executable, str(self.root / ".claude" / "bin" / "lint.py"),
-                              "check", "--only", "LINT-FREEZE", "--strict"],
-                             capture_output=True, text=True, cwd=str(self.root))
-        return res.returncode, res.stdout
-
-    def _run(self, body: str) -> tuple:
-        (self.root / ".claude" / "freeze-manifest.json").write_text(body, encoding="utf-8")
-        return self._check()
-
-    def test_매니페스트가_없으면_BLOCK_이다(self):
-        """손상 3종의 **0번째** — 파일이 아예 없는 경우.
-
-        나머지 케이스는 전부 매니페스트를 쓰고 시작하므로 이 경로를 한 번도 태우지
-        않았다 (BLOCK→INFO 변이가 생존). 매니페스트가 없으면 동결은 **강제되지 않는
-        채로** 조용해진다 — 비었을 때(`{"files": {}}`)를 공회전으로 막는 것과 같은 이유로
-        부재도 BLOCK 이다.
-        """
-        self.assertFalse((self.root / ".claude" / "freeze-manifest.json").exists(),
-                         "fixture 가 이미 매니페스트를 썼다 — 부재를 재현하지 못한다")
-        code, out = self._check()
-        self.assertEqual(code, 1, f"매니페스트가 없는데 통과했다:\n{out}")
-        self.assertIn("동결 매니페스트가 없다", out)
-
-    def test_최상위가_dict_가_아니면_모양_오류로_거부된다(self):
-        code, out = self._run("[]")
-        self.assertEqual(code, 1, f"`[]` 손상이 통과했다:\n{out}")
-        self.assertIn("매니페스트 모양이 틀렸다", out)
-
-    def test_files_가_dict_가_아니면_거부된다(self):
-        code, out = self._run('{"files": []}')
-        self.assertEqual(code, 1)
-        self.assertIn("매니페스트 모양이 틀렸다", out)
-
-    def test_깨진_JSON_은_읽기_실패로_거부된다(self):
-        code, out = self._run("{broken")
-        self.assertEqual(code, 1)
-        self.assertIn("읽지 못했다", out)
-
-    def test_비었으면_공회전하지_않는다(self):
-        code, out = self._run('{"files": {}}')
-        self.assertEqual(code, 1)
-        self.assertIn("공회전", out)
 
 
 class DocSymbolTest(unittest.TestCase):
@@ -1683,8 +1263,20 @@ class OverlayDeclarationTest(unittest.TestCase):
         self.assertEqual(self.lint._co_profile("claude.vela.v0.1", {"d2", "atl"}),
                          frozenset({"atl"}))
 
-    def test_동결_변형은_CO_에_참여하지_않는다(self):
-        self.assertEqual(set(self.lint._CO_FROZEN), {"claude", "openai"})
+    def test_은퇴한_동결_가드의_잔재가_없다(self):
+        """F048 — `LINT-FREEZE` 와 `_CO_FROZEN` 은 **대상과 함께** 은퇴했다.
+
+        반쪽만 남기면 둘 중 하나가 거짓이 된다: 검사기만 남으면 '동결 파일이 사라졌다'
+        로 늘 막고(늘 막는 게이트는 꺼진다), 매니페스트만 남으면 아무도 읽지 않는
+        파일이 낡는다. 그래서 **읽는 코드가 아예 없음**을 고정한다 — 매니페스트가
+        되살아나도 그것을 읽는 쪽이 없으면 되살린 사람이 즉시 안다.
+        """
+        for gone in ("_CO_FROZEN", "check_freeze", "_FREEZE_MANIFEST", "_FREEZE_REASONS"):
+            self.assertFalse(hasattr(self.lint, gone),
+                             f"{gone} 가 남아 있다 — 은퇴가 반쪽이다")
+        self.assertNotIn("LINT-FREEZE", self.lint._CHECKERS)
+        self.assertFalse((_ROOT / ".claude" / "freeze-manifest.json").exists(),
+                         "매니페스트가 남아 있는데 읽는 코드가 없다 — 낡을 일만 남았다")
 
     def test_선언된_축은_전부_CO_AXES_에_있다(self):
         used = {a for ax in self.lint._CONTENT_OVERLAY_AXES.values() for a in ax}

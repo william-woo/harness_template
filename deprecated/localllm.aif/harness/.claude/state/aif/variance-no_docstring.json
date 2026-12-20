@@ -1,0 +1,20 @@
+{
+  "case": "no_docstring",
+  "truth": "revision",
+  "repeats": 6,
+  "model": "ollama/qwen2.5:32b-instruct-q4_K_M",
+  "prose": {
+    "revision": 6
+  },
+  "items_overall": {
+    "revision": 6
+  },
+  "items_target": {
+    "item": "M1",
+    "want": "unmet",
+    "tally": {
+      "unmet": 6
+    }
+  },
+  "invalid_judgments": 0
+}

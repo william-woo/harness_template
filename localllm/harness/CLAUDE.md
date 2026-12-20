@@ -97,19 +97,26 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 메인 `.claude/` 는 **`claude.loope` 와 정합** 상태입니다 (구 SSOT main≡gstack.auto 는 폐기).
 신규 개발은 **main 에서 → loope 로 1:1 미러 → 하위 변형은 오버레이 규칙대로 제외 미러**:
 
-> ### 2026-10-23 — **활성 변형은 셋뿐이다** (사용자 지시)
+> ### 2026-12-21 — **활성 변형은 셋뿐이고, 나머지는 지웠다** (사용자 지시 · F048 / ADR-029)
 >
-> `claude.loope` · `claude.vela.v0.1` · `localllm` 만 유지하고, 나머지 13종은
-> `src/harness_template/deprecated/` 로 **이동**했다 (`git mv` — 삭제가 아니다).
-> 동결 baseline(`claude/`·`openai/`)도 함께 옮겼지만 **동결은 그대로 강제된다** —
-> 매니페스트 경로에 `deprecated/` 접두를 끼우니 해시가 전부 맞아서, 공짜로 유지되는
-> 가드를 버릴 이유가 없었다. 면제는 **drift 검사(LINT-MR/CO/SSOT)뿐**이다.
-> "뒤처졌는가"(면제)와 "바뀌었는가"(강제)는 반대 방향의 사실이라 함께 끄면 안 된다
-> — `python3 .claude/bin/lint.py check --only=LINT-FREEZE` 로 확인한다.
+> `claude.loope` · `claude.vela.v0.1` · `localllm` 만 유지한다. 2026-10-23 에 나머지 13종을
+> `src/harness_template/deprecated/` 로 **옮겨** 두었는데, 2026-12-21 에 그 트리를 **삭제**했다.
+> **git 이력이 보관소다** — 되살리려면:
+>
+> ```bash
+> git log --diff-filter=D -- 'src/harness_template/deprecated/*'   # 삭제 커밋을 찾아
+> git checkout <커밋>^ -- src/harness_template/deprecated/<이름>   # 그 직전 상태를 꺼낸다
+> ```
+>
+> **동결 가드(`LINT-FREEZE`)는 대상과 같은 커밋에서 은퇴했다.** 매니페스트의 53/53 경로가
+> 전부 그 트리를 가리켰으므로, 지우고 가드만 남기면 **상시 55 BLOCK** 이 된다 — 늘 막는
+> 게이트는 꺼지고, 꺼진 게이트는 없는 게이트보다 나쁘다(목록에 남아 "지키고 있다" 고 말한다).
+> 전 판이 "공짜로 유지되는 가드" 라고 적은 것은 **대상이 있을 때만 참이었다**.
+> 이제 동결을 지키는 것은 **없다. 지킬 대상이 없기 때문이다** (근거·되돌리는 법: ADR-029).
 >
 > 아래 표와 **"메인 ↔ 변형 미러 정책" 매트릭스 절**의 비활성 행은 **계보 설명**으로 남긴다 — ADR·측정 문서가
 > 그 이름으로 참조하므로 개명·삭제하면 참조가 전부 깨진다 (ADR-023 의 "개명하지 않는다"와
-> 같은 이유). 되살리는 절차와 **알려진 손실**은 `src/harness_template/deprecated/README.md`.
+> 같은 이유). **디렉토리는 없어도 이름은 산다.**
 
 | 변형 | 메인 → 변형 미러 정책 |
 |---|---|
@@ -121,7 +128,7 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 | ~~orch/wiki/design/auto 계열~~ | deprecated — 오버레이 순차 제외였다. 살아 있는 축의 SSOT 는 여전히 `lint.py` 의 **`_*_OVERLAY_FILES` / `_VARIANTS_WITH_*`** 이고, 공유 파일 **안의** 오버레이는 `_CONTENT_OVERLAY_AXES` (ADR-015 결정 5) |
 | ~~`claude.gstack/` (표준)~~ | deprecated — gstack.auto 기준 + autonomous 오버레이 4 파일 제외였다 |
 | ~~`claude.productnw/`~~ | deprecated — nw(consortium) 오버레이는 main 에 없었다 |
-| ~~`claude/` (baseline) · `openai/.codex/`~~ | deprecated — **동결은 보관소에서도 그대로 강제된다** (매니페스트가 보관소 경로를 가리키고 해시가 전부 맞는다). 되살릴 때 매니페스트 경로를 같은 커밋에서 되돌린다 — 해시는 안 바뀐다 |
+| ~~`claude/` (baseline) · `openai/.codex/`~~ | **삭제됨** (F048) — 동결 가드도 함께 은퇴했다. 되살리려면 git 이력에서 트리를 꺼내고 `check_freeze`·매니페스트를 되돌린다. **해시는 안 바뀌므로 매니페스트는 그대로 맞는다** (ADR-029) |
 
 **중요**: F010 회귀 교훈 — 미러링 시 변형별 settings.json 을 덮어쓰지 말 것. 미러 작업 전 이 표 + LINT-MR 확인.
 
@@ -248,8 +255,9 @@ project-root/
 >
 > Codex 쪽 기제는 `.codex/prompts/` 가 **아니다** — 그것은 폐기됐고 전역 홈에만 살아
 > 리포로 공유되지 않는다 (2026-12-14 실측). 리포 레벨 기제는 `.agents/skills/<name>/SKILL.md` 다.
-> 같은 이유로 `deprecated/openai/` 개발 변형은 **기제 수준에서 낡았다** — 되살릴 때
-> `roles/`+`prompts/` 를 스킬로 옮기는 것이 먼저다 (동결은 그대로 둔다).
+> 같은 이유로 (삭제된) `openai/` 개발 변형은 **기제 수준에서 낡았다** — git 이력에서
+> 되살린다면 `roles/`+`prompts/` 를 스킬로 옮기는 것이 먼저다. 돌지 않는 사본이 낡는다는
+> 이 사실이 F048 이 보관 디렉토리 자체를 폐지한 근거다 (ADR-029 결정 1).
 >
 > 다만 메인 `lint.py` 는 이 디렉토리의 **문서 내용은 판정하지 않는다** — 사본 동일성과
 > 거버넌스 연결(F044 · ADR-026)만 본다. 기획 문서의 정합은 `plan_lint.py` 몫이다.
@@ -353,30 +361,29 @@ rsync -a --files-from=<(python3 .claude/bin/lint.py mirror-files) \
 >
 > 오버레이는 **파일로도, 내용으로도** 존재한다 (ADR-015 결정 5). 일괄 복사는 파일 단위
 > 제외만 지키고 **공유 파일 안의 변형군별 문단**을 뭉갠다. 2026-10-19 에 `reviewer.md` 를
-> 그렇게 복사해 ① loop 서술이 비-loop 변형 5곳에 누수 ② 동결 baseline 덮어쓰기
+> 그렇게 복사해 ① loop 서술이 비-loop 변형 5곳에 누수 ② (당시의) 동결 baseline 덮어쓰기
 > ③ aif 2 사본의 의도된 차이 소실이 한 번에 났고, 그때 `lint --strict` 는 **0 BLOCK** 이었다.
 >
 > | 미러할 것 | 방법 |
 > |---|---|
 > | 전 변형 동일 파일 (축 ∅) | 복사해도 된다 |
 > | **내용 오버레이 보유 파일** (`lint.py` 의 `_CONTENT_OVERLAY_AXES` — `reviewer.md`·`qa.md`·`coding-standards.md`·`retro.md`·`verify-loop.md`·SKILL 류·`cycle_driver.py` 등) | **복사 금지.** 같은 **삽입/치환**을 변형군마다 적용한다 |
-> | 동결 (`claude/`·`openai/`) | 손대지 않는다. Karpathy 동기화만 예외이고 `freeze-manifest.json` 을 **같은 커밋에서** 갱신한다 |
+> | ~~동결 (`claude/`·`openai/`)~~ | **해당 없음** — 트리와 가드가 함께 은퇴했다 (F048 / ADR-029) |
 >
-> 미러 뒤 `python3 .claude/bin/lint.py check --only=LINT-CO,LINT-FREEZE,LINT-SSOT,LINT-MR --strict`
+> 미러 뒤 `python3 .claude/bin/lint.py check --only=LINT-CO,LINT-SSOT,LINT-MR --strict`
 > 로 확인한다. 어느 파일이 내용 오버레이인지는 외우지 말고 `_CONTENT_OVERLAY_AXES` 를 본다.
 
 > **F020 meta-dev 오버레이는 폐기** — F021 전면 승격(main≡loope, ADR-015)에 흡수됨.
 
-**`claude/` (baseline)은 의도적으로 동결**: Phase 0 (F001 시작 전) 스냅샷.
-변경 금지. 신규 phase는 `claude.gstack/`에만 반영.
-> **예외**: Karpathy 4원칙(Think Before Coding / Simplicity First / Surgical Changes / Goal-Driven Execution) 같은 phase-agnostic 보편 디시플린은 baseline에도 동기화한다.
-> **단 `.claude/freeze-manifest.json` 의 해시·사유를 같은 커밋에서 갱신**해야 통과한다
-> (`LINT-FREEZE`). 그 한 줄이 diff 에 남아 리뷰에서 보인다 — `regenerate` 서브커맨드는
-> 의도적으로 없다 (만드는 순간 검사기가 공회전한다).
+~~**`claude/` (baseline)은 의도적으로 동결**~~ · ~~**`openai/` 변형**~~ —
+**둘 다 삭제됐다** (2026-12-21, F048 / ADR-029). Phase 0 스냅샷과 Codex 정적 산출물은
+git 이력에 있고, 그것을 지키던 `LINT-FREEZE`·`freeze-manifest.json` 은 **같은 커밋에서
+은퇴**했다. 대상 없는 가드는 상시 BLOCK 이 되고, 상시 BLOCK 은 꺼진다.
 
-**`openai/` 변형**: F006 세션 2에서 수동 생성된 정적 산출물 (Codex 호스트용 .codex/ 구조).
-직접 손대지 말 것 — codex 어댑터가 실구현되는 후속 phase에서 render-skills로 자동 재생성 가능해진다.
-> **예외**: Karpathy 4원칙처럼 phase-agnostic 보편 디시플린은 openai/.codex/에도 수동 동기화 (코드 어댑터 실구현 전까지 일관성 확보).
+> Karpathy 4원칙의 **baseline 동기화 계약**(`reason: "karpathy"`)도 대상과 함께 사라졌다.
+> 활성 3변형의 4원칙 정합은 `LINT-SSOT`(main ≡ loope)와 `LINT-CO`(내용 오버레이)가
+> 그대로 본다 — 공백은 없다. 동결을 다시 도입한다면 해시 매니페스트를 고른 근거와
+> `regenerate` 를 만들지 않은 근거는 ADR-015 결정 6 에 그대로 남아 있다.
 
 ---
 
@@ -937,7 +944,7 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 
 ## 🪞 메인 ↔ 변형 미러 정책 (16 변형 계보 — **활성 3**)
 
-> **상태** 열이 2026-10-23 축소의 결과다. `deprecated` 행은 `src/harness_template/deprecated/` 에 **이동해 있고**, 거버넌스 검사기는 보지 않는다.
+> **상태** 열이 2026-10-23 축소의 결과다. `deprecated` 행은 2026-12-21 에 **삭제됐다** (F048 / ADR-029) — 트리는 없고 **git 이력이 보관소다**. 행을 남기는 이유는 ADR·측정 문서가 이 이름들로 참조하기 때문이다.
 > 행을 지우지 않는 이유는 ADR·측정 문서가 이 이름들로 참조하기 때문이다.
 
 | 변형 | 상태 | 미러 정책 | 자율 | 디자인 | wiki | orch | 외부 의존성 |
@@ -1081,7 +1088,6 @@ feature의 `acceptance_criteria`에 다음 중 하나가 있으면 `/project:qa-
 
 회귀 방지: `lint.py check --only=LINT-SSOT` (main ≡ loope 내용 정합, ADR-015)
 + `--only=LINT-CO` (**내용** 오버레이 — 공유 파일 안의 변형군별 사본, ADR-015 결정 5)
-+ `--only=LINT-FREEZE` (동결 스냅샷 불변 — baseline·openai, ADR-015 결정 6)
 + `--only=LINT-MR` (변형 오버레이 격리 — **파일** 단위) 로 자동 가드.
 규칙 번호·개수는 적지 않는다 (세려면 `grep -c "MR-[0-9]*:" .claude/bin/lint.py`) — 적어 둔 번호가 세 번 낡았다.
 

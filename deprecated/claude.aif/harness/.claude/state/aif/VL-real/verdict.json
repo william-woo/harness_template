@@ -1,0 +1,77 @@
+{
+  "overall": "revision",
+  "items": {
+    "M1": {
+      "sev": "MUST",
+      "title": "docstring",
+      "decided": "met",
+      "tally": "{'met': 1}",
+      "evidence": ".claude/bin/verify_loop.py:39 | \"하네스 루트 ($CLAUDE_PROJECT_DIR > 스크립트 위치 기준 parent×3)\" — 14개 함수 전부 docstring 보유"
+    },
+    "M2": {
+      "sev": "MUST",
+      "title": "단위 테스트",
+      "decided": "unmet",
+      "tally": "{'unmet': 1}",
+      "evidence": "tests/ 에 verify_loop 테스트 없음 (tests/test_f008_downstream_simulation.sh, tests/e2e/_template.spec.ts 만 존재)"
+    },
+    "M3": {
+      "sev": "MUST",
+      "title": "경계 에러 처리",
+      "decided": "unmet",
+      "tally": "{'unmet': 1}",
+      "evidence": ".claude/bin/verify_loop.py:81 | \"return json.loads(p.read_text(encoding=\\\"utf-8\\\"))\" — 상태 파일 파싱에 가드 없음, 손상 JSON 이면 traceback"
+    },
+    "M4": {
+      "sev": "MUST",
+      "title": "보안",
+      "decided": "met",
+      "tally": "{'met': 1}",
+      "evidence": "전체 283줄을 훑어 자격증명·토큰·비밀키 문자열 없음; verdict 는 L124 에서 _VERDICTS 화이트리스트로 검증"
+    },
+    "M5": {
+      "sev": "MUST",
+      "title": "Surgical Changes",
+      "decided": "na",
+      "tally": "{'na': 1}",
+      "evidence": "변경 diff 가 아니라 정적 파일 판정이라 적용 불가"
+    },
+    "M6": {
+      "sev": "MUST",
+      "title": "계약 준수",
+      "decided": "met",
+      "tally": "{'met': 1}",
+      "evidence": "L30-35 import 가 argparse/json/os/sys/datetime/pathlib 로 전부 stdlib — 외부 의존성 0 계약 준수"
+    },
+    "S1": {
+      "sev": "SHOULD",
+      "title": "네이밍",
+      "decided": "met",
+      "tally": "{'met': 1}",
+      "evidence": ".claude/bin/verify_loop.py:65 | \"_grader_kind\" 및 L72 \"_loop_path\" — 의도가 드러나는 이름"
+    },
+    "S2": {
+      "sev": "SHOULD",
+      "title": "함수 크기·단일 책임",
+      "decided": "unmet",
+      "tally": "{'unmet': 1}",
+      "evidence": "cmd_record .claude/bin/verify_loop.py:116-172 약 57줄 (권장 40줄 초과)"
+    },
+    "S3": {
+      "sev": "SHOULD",
+      "title": "중복",
+      "decided": "unmet",
+      "tally": "{'unmet': 1}",
+      "evidence": "동일 표현 3회 반복 — L98, L223, L233 의 \"p.stem for p in _RUBRICS.glob\""
+    },
+    "S4": {
+      "sev": "SHOULD",
+      "title": "주석",
+      "decided": "met",
+      "tally": "{'met': 1}",
+      "evidence": ".claude/bin/verify_loop.py:50 | \"# NEEDS REVISION N회 → 에스컬레이션 (reviewer.md 규칙과 일치)\" — why 주석"
+    }
+  },
+  "judgments": 1,
+  "invalid_judgments": 0
+}

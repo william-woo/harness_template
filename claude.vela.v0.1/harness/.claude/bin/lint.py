@@ -22,7 +22,6 @@ JSON·마크다운 분석으로 검사한다.
   LINT-MIRROR gstack 표준 변형 대조 (참고용 INFO)
   LINT-MR     변형 오버레이 정합 — **파일** 단위 (ADR-015 결정 3)
   LINT-CO     내용 오버레이 정합 — 공유 파일 **안**의 변형군별 사본 (ADR-015 결정 5, BLOCK)
-  LINT-FREEZE 동결 스냅샷 불변 — baseline · openai/.codex (ADR-015 결정 6, BLOCK)
   LINT-ATL    Atlassian 쓰기 대상 제한 — 3-C 철칙 (배포본 fail-closed)
 
 검사기·규칙 **개수를 적지 않는다** — 세 번 낡았다 (세려면 `grep -c "MR-[0-9]*:" 이 파일`).
@@ -1182,7 +1181,7 @@ _CONTENT_OVERLAY_AXES = {
 #
 #   kind     exact(정확 일치) / prefix(루트 상대 접두) / anydir(경로 성분 — 캐시·VCS 만)
 #            / suffix(확장자 — 생성물만)
-#   scope    이 행이 적용되는 검사기 — {"ssot", "co", "freeze"} 의 부분집합
+#   scope    이 행이 적용되는 검사기 — {"ssot", "co"} 의 부분집합
 #            **이 열이 '파생' 이 지웠던 사실이다.** SSOT 의 제외는 "main→loope 로
 #            미러하지 않는다", CO 의 제외는 "어느 변형끼리도 비교하지 않는다" —
 #            둘은 같은 사실이 아니다. 파생이 그 차이를 지워 `.claude/state/*/README.md`
@@ -1192,18 +1191,18 @@ _CONTENT_OVERLAY_AXES = {
 #   outside  이 행이 **제외하면 안 되는 이웃** 경로 (≥1) — 통로를 한 칸 넓히는 변이를 잡는다
 _SCOPE_RULES = (
     # ── 캐시·VCS·외부 설치물: 트리 어디에 있든 건너뛴다 ────────────────────
-    dict(kind="suffix", pattern=".pyc", scope={"ssot", "co", "freeze"},
+    dict(kind="suffix", pattern=".pyc", scope={"ssot", "co"},
          guard="없음 — 소스에서 생성되고 git 추적 대상도 아니다",
          reason="Python 바이트코드 — 소스에서 생성되고 환경마다 다르다",
          inside=[".claude/bin/lint.pyc"], outside=[".claude/bin/lint.py"]),
-    dict(kind="anydir", pattern="__pycache__", scope={"ssot", "co", "freeze"},
+    dict(kind="anydir", pattern="__pycache__", scope={"ssot", "co"},
          guard="없음 — 생성물이고 git 추적 대상도 아니다",
          reason="Python 바이트코드 캐시 — 소스에서 생성되고 환경마다 다르다",
          # 증인이 `.pyc` 행에 **흡수되지 않도록** 비-.pyc 를 쓴다. `.pyc` 를 쓰면
          # 어느 행이 잡았는지로 "죽은 행" 판정이 뒤집힌다 (테스트가 그걸 잡았다).
          inside=[".claude/bin/__pycache__/cache.json"],
          outside=[".claude/bin/lint.py"]),
-    dict(kind="anydir", pattern=".git", scope={"ssot", "co", "freeze"},
+    dict(kind="anydir", pattern=".git", scope={"ssot", "co"},
          guard="없음 — VCS 내부", reason="git 내부 메타데이터 — 미러 대상이 아니다",
          inside=[".git/config"], outside=[".claude/bin/git-sync.sh"]),
     dict(kind="anydir", pattern="node_modules", scope={"ssot", "co"},
@@ -1338,7 +1337,12 @@ _SCOPE_RULES = (
 #: 등재된 경로류가 비면 검사기가 BLOCK 한다.
 _SCOPE_REQUIRED = {
     "(루트)": "리포 루트 직속 파일",
-    ".claude/": "하네스 루트 직속 파일",
+    # `.claude/` **루트 직속은 여기 없다** (F048 / ADR-029). 남은 셋
+    # (`settings.json`·`host.json`·`atlassian-targets.json`)은 전부 머신 로컬이라
+    # 미러 대상이 아니고(ADR-015 결정 2 · 3-C 철칙), 공유되던 유일한 파일
+    # `freeze-manifest.json` 은 동결 가드와 함께 은퇴했다. 양의 목록에 남겨 두면
+    # "제외가 너무 넓다" BLOCK 이 **상시로** 나는데, 그것을 잠재우는 길이 제외를
+    # 넓히는 것뿐이라 가드가 아니라 소음이 된다 (planning-harness 때와 같은 판단).
     ".claude/agents/": "에이전트 정의",
     ".claude/bin/": "헬퍼 스크립트",
     ".claude/commands/": "슬래시 커맨드",
@@ -1405,10 +1409,6 @@ def _scope_match(rel: str, scope: str):
             return rule
     return None
 
-
-#: 동결 변형 — `LINT-CO` 에 참여시키지 않는다. "baseline 은 늘 달라야 한다" 로 모델링하면
-#: Karpathy 동기화가 영구 금지된다. 동결은 `LINT-FREEZE` 가 해시로 본다.
-_CO_FROZEN = ("claude", "openai")
 
 #: `src/harness_template/` 바로 아래지만 **변형이 아닌** 디렉토리.
 #:
@@ -2294,7 +2294,7 @@ def _co_roots() -> dict:
     for d in sorted(_HT.iterdir()):
         if d.name in _CO_NON_VARIANT_DIRS:
             continue            # 보관소 — 뒤처져도 BLOCK 이 나지 않는 게 deprecated 의 뜻
-        if d.is_dir() and (d / "harness").is_dir() and d.name not in _CO_FROZEN:
+        if d.is_dir() and (d / "harness").is_dir():
             roots[d.name] = d / "harness"
     return roots
 
@@ -2482,164 +2482,15 @@ def check_content_overlay() -> list:
 
 
 #: 동결 매니페스트 — 경로 → {sha256, reason}. ADR-015 결정 6.
-_FREEZE_MANIFEST = _CLAUDE_DIR / "freeze-manifest.json"
-
-#: `reason` 의 허용값. 다른 값은 사유 날조로 보고 BLOCK 한다.
-_FREEZE_REASONS = ("phase0", "karpathy")
-
-#: Karpathy 4원칙 제목. `reason: "karpathy"` 인 파일은 하나 이상 포함해야 한다 —
-#: 사유가 참인지 보는 `must_contain` 앵커다. 리워딩되면 **시끄럽게** 실패한다
-#: (`must_not_contain` 이었다면 조용히 vacuous 가 된다).
-_KARPATHY_TITLES = ("Think Before Coding", "Simplicity First",
-                    "Surgical Changes", "Goal-Driven Execution")
-
-
-def check_freeze() -> list:
-    """동결 스냅샷(`claude/` baseline · `openai/.codex/`)이 바뀌지 않았는지 본다.
-
-    `LINT-CO` 는 이것을 **못 잡는다**(실측 — baseline 만 덮어쓰면 0 BLOCK). 동결을 축으로
-    모델링하면 "baseline 은 늘 달라야 한다" 가 되어 Karpathy 동기화를 영구 금지하게 된다.
-
-    해시 표가 여기서는 옳다 — 해시 표의 결함("자주 바뀌는 파일에 쓰면 갱신이 번거로워
-    `regenerate` 를 부르고 그 순간 공회전")은 자주 바뀌는 대상에서만 생기는데, 동결
-    대상은 정의상 안 바뀐다. **그래서 `regenerate` 서브커맨드를 만들지 않는다.**
-    Karpathy 동기화는 매니페스트를 거쳐 간다 — 같은 커밋에서 해시와 사유를 갱신하고,
-    그 한 줄이 diff 에 남아 리뷰에서 보인다. 일괄 `cp` 는 매니페스트를 갱신하지 않는다.
-    """
-    import hashlib
-    results = []
-    checker = "LINT-FREEZE"
-    if not _HT.exists():
-        return [_issue(checker, INFO, "src/harness_template/", "템플릿 트리 없음 — 검사 생략")]
-    # **보관(`deprecated/`)과 동결은 서로 끄지 않는다.** 2026-10-23 에 baseline
-    # `claude/`·`openai/` 를 보관소로 옮겼을 때 이 검사기를 INFO 로 내렸는데, 그것은
-    # 틀린 판단이었다 — 매니페스트 53 경로의 해시가 **접두만 바꾸면 53/53 그대로
-    # 맞았다**(실측). 공짜로 유지되는 가드를 포기한 것이다.
-    #
-    # 보관소가 면제받는 것은 **drift 검사**(LINT-MR/CO/SSOT — "뒤처졌는가")뿐이다.
-    # 동결은 반대 방향의 사실("바뀌면 안 된다")이고, 아무도 손대지 않을 보관소야말로
-    # 그 가드가 가장 싸다. 매니페스트가 가리키는 곳에 파일이 있으면 그대로 검사한다.
-    if not _FREEZE_MANIFEST.is_file():
-        return [_issue(checker, BLOCK, ".claude/freeze-manifest.json",
-                       "동결 매니페스트가 없다 — 동결이 강제되지 않는다 (ADR-015 결정 6)")]
-    try:
-        raw = json.loads(_FREEZE_MANIFEST.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return [_issue(checker, BLOCK, ".claude/freeze-manifest.json",
-                       f"매니페스트를 읽지 못했다 ({type(exc).__name__}) — 손상이면 전면 거부다")]
-    # `[]` 처럼 **문법은 맞는데 모양이 틀린** 손상이 있다. `.get` 이 AttributeError 를 내고
-    # 그것이 러너에서 INFO 로 강등되면 게이트가 조용히 열린다 (실측). 형태도 본다.
-    if not isinstance(raw, dict) or not isinstance(raw.get("files"), dict):
-        return [_issue(checker, BLOCK, ".claude/freeze-manifest.json",
-                       f"매니페스트 모양이 틀렸다 ({type(raw).__name__}) — "
-                       "`{\"files\": {경로: {sha256, reason}}}` 여야 한다")]
-    manifest = raw["files"]
-    if not manifest:
-        return [_issue(checker, BLOCK, ".claude/freeze-manifest.json",
-                       "매니페스트가 비었다 — 검사기가 공회전한다")]
-
-    bad = 0
-    for rel, entry in sorted(manifest.items()):
-        path = _PROJECT_ROOT / rel
-        reason = (entry or {}).get("reason")
-        if reason not in _FREEZE_REASONS:
-            bad += 1
-            results.append(_issue(checker, BLOCK, rel,
-                                  f"사유가 허용값이 아니다: {reason!r} — "
-                                  f"{list(_FREEZE_REASONS)} 중 하나여야 한다"))
-            continue
-        if not path.is_file():
-            bad += 1
-            results.append(_issue(checker, BLOCK, rel, "동결 파일이 사라졌다"))
-            continue
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != (entry or {}).get("sha256"):
-            bad += 1
-            results.append(_issue(checker, BLOCK, rel,
-                                  "동결 파일이 바뀌었다 — 의도적 Karpathy 동기화라면 "
-                                  "같은 커밋에서 매니페스트의 sha256·reason 을 갱신하라"))
-            continue
-        if reason == "karpathy":
-            text = data.decode("utf-8", errors="replace")
-            if not any(t in text for t in _KARPATHY_TITLES):
-                bad += 1
-                results.append(_issue(checker, BLOCK, rel,
-                                      "사유가 'karpathy' 인데 4원칙 제목이 하나도 없다 — "
-                                      "사유가 거짓이거나 동기화가 되돌려졌다"))
-
-    # 매니페스트에 없는 동결 파일 — 새로 들어온 것은 동결 밖이라 가드가 0이 된다
-    #
-    # **스캔 루트는 매니페스트에서 도출한다** (F021 QA 차단 1). 전엔
-    # `(_HT/"claude"/"harness", _HT/"openai"/"harness")` 리터럴 쌍이었는데, 2026-10-23 에
-    # 동결 트리가 `deprecated/` 아래로 옮겨가자 `is_dir()` 이 False 가 되어 `continue` 로
-    # **조용히 빠졌다**. 매니페스트 경로는 같은 커밋에서 갱신돼 해시 53/53 은 맞았으므로
-    # `lint --strict` 는 0 BLOCK 이었다 — 실측: 보관된 baseline 에 loop 오버레이 파일과
-    # symlink 를 넣어도 exit 0. 즉 **해시는 강제되는데 "매니페스트에 없는 파일" 은 아니었다**
-    # (2026-10-19 사고의 (1)+(2) 모양이 다시 열려 있었다).
-    #
-    # 손 목록과 도출의 차이가 여기서 드러난다 — 트리가 움직이면 손 목록은 **무신호로**
-    # 빠지고 도출은 따라온다. 지키던 테스트가 fixture 를 옛 위치에 지어서 초록이었던 것도
-    # 같은 뿌리다 (rubric Q3: "실트리가 깨끗한 것에 기대지 않는다").
-    tracked = set(manifest)
-    roots = set()
-    for rel in manifest:
-        parts = rel.split("/")
-        if "harness" in parts:
-            roots.add(_PROJECT_ROOT.joinpath(*parts[:parts.index("harness") + 1]))
-    if manifest and not roots:
-        bad += 1
-        results.append(_issue(
-            checker, BLOCK, ".claude/freeze-manifest.json",
-            "매니페스트 경로에서 동결 트리 루트를 도출하지 못했다 — 스캔이 통째로 "
-            "비므로 '매니페스트에 없는 파일' 가드가 0 이 된다"))
-    for base in sorted(roots):
-        if not base.is_dir():
-            # **skip 이 아니라 BLOCK** 이다. 못 읽은 것을 '깨끗하다' 로 읽는 순간
-            # 가드가 조용히 사라진다 (rubric M3 — 범위를 구하지 못하면 거부한다).
-            bad += 1
-            results.append(_issue(
-                checker, BLOCK, str(base.relative_to(_PROJECT_ROOT)),
-                "매니페스트가 가리키는 동결 트리가 디렉토리가 아니다 — 스캔을 "
-                "건너뛰면 그 트리에 무엇이 들어와도 아무도 보지 않는다"))
-            continue
-        for q in sorted(base.rglob("*")):
-            if q.is_symlink():
-                # 조용히 건너뛰지 않는다. SSOT·CO 를 통일한 근거("같은 위험에 검사기마다
-                # 정책이 다르면 약한 쪽으로 샌다")가 FREEZE 에도 적용된다 — 실측: 일반
-                # 파일 `slipped.md` 는 BLOCK 인데 같은 자리에 링크를 두면 0 BLOCK 이었다.
-                bad += 1
-                results.append(_issue(checker, BLOCK, str(q.relative_to(_PROJECT_ROOT)),
-                                      "동결 트리에 심볼릭 링크가 있다 — 해시 대조를 "
-                                      "우회한다"))
-                continue
-            if not q.is_file():
-                continue
-
-            # 건너뛰기는 **표의 `freeze` scope** 가 정한다. 손으로 적은
-            # `any(x in q.parts for x in ("state", …))` 는 `LINT-SSOT`·`LINT-CO` 가
-            # 각각 한 번씩 고친 bare-name 밀반입 통로와 같은 모양이었다 — 실측:
-            # `claude/harness/.claude/agents/evil.md` 는 BLOCK 인데 그 아래 `state/`·
-            # `node_modules/`·`.pytest_cache/` 를 한 겹 끼우면 전부 **0 BLOCK**.
-            # 같은 결함이 세 검사기에 각각 생긴 이유가 각자 손으로 적은 것이다.
-            if _scope_match(str(q.relative_to(_PROJECT_ROOT)), "freeze") is not None:
-                continue
-            if str(q.relative_to(_PROJECT_ROOT)) not in tracked:
-                bad += 1
-                results.append(_issue(checker, BLOCK, str(q.relative_to(_PROJECT_ROOT)),
-                                      "동결 트리에 매니페스트에 없는 파일이 있다 — "
-                                      "동결 밖이라 아무 가드도 보지 않는다"))
-
-    if not bad:
-        n_k = sum(1 for e in manifest.values() if (e or {}).get("reason") == "karpathy")
-        results.append(_issue(checker, PASS, f"{len(manifest)} 동결 파일",
-                              f"해시 일치 OK (karpathy {n_k} / phase0 {len(manifest) - n_k})"))
-    return results
-
-
-#: 문서가 인용해도 되는 비-코드 심볼 (환경변수·외부 규약 — 우리 코드에 없는 것이 정상).
 _DOC_SYMBOL_ALLOW = frozenset({
+    # 환경변수 — 코드의 심볼이 아니라 바깥 세계의 이름이다
     "CLAUDE_PROJECT_DIR", "HARNESS_AGENT_TYPE", "PYTHONPYCACHEPREFIX",
     "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "LC_ALL",
+    # **은퇴한 심볼** (F048 / ADR-029). ADR 이 은퇴를 기록하려면 그 이름을 불러야
+    # 한다 — "무엇이 사라졌는가" 를 이름 없이 적으면 되살릴 때 아무도 못 찾는다.
+    # 이것이 이 검사기의 거짓 양성인 유일한 모양이다: 보통은 "문서가 코드보다
+    # 앞서간" 것이지만, 여기서는 문서가 코드의 **과거**를 정확히 가리킨다.
+    "_CO_FROZEN", "_FREEZE_MANIFEST", "_FREEZE_REASONS", "_KARPATHY_TITLES",
 })
 
 
@@ -2995,7 +2846,7 @@ def check_ssot() -> list:
 
 #: 이 검사기들이 **죽으면 BLOCK** 이다. 나머지(참고용·휴리스틱)는 INFO 로 둔다.
 #: 판정 기준: 그 검사기가 없으면 **통과하면 안 되는 것이 통과하는가**.
-_GATE_CHECKERS = frozenset({"LINT-SSOT", "LINT-MR", "LINT-CO", "LINT-FREEZE",
+_GATE_CHECKERS = frozenset({"LINT-SSOT", "LINT-MR", "LINT-CO",
                             "LINT-ATL", "LINT-DOC"})
 
 _CHECKERS = {
@@ -3009,7 +2860,6 @@ _CHECKERS = {
     "LINT-ATL": ("Atlassian 쓰기 대상 제한 — 3-C 철칙 (배포본 fail-closed)", check_atlassian_targets),
     "LINT-MR": ("변형 오버레이 정합 — 파일 단위", check_mirror_regression),
     "LINT-CO": ("내용 오버레이 정합 — 공유 파일 안의 변형군별 사본 (ADR-015 결정 5)", check_content_overlay),
-    "LINT-FREEZE": ("동결 스냅샷 불변 — baseline · openai/.codex (ADR-015 결정 6)", check_freeze),
     "LINT-DOC": ("문서가 인용한 심볼·숫자가 코드와 맞는가 (ADR-015 결정 8)", check_doc_symbols),
 }
 

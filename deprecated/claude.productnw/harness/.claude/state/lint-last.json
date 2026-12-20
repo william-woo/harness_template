@@ -1,0 +1,767 @@
+{
+  "ts": "2026-09-19T01:41:05.890420+09:00",
+  "results": [
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack/.claude/settings.json",
+      "message": "파일 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack/harness/CLAUDE.md",
+      "message": "파일 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 부재 (F011/F012 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 부재 (F011/F012 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 부재 (F011/F012 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 부재 (F012/F013 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 부재 (F012/F013 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 부재 (F013 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F015 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F015 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F015 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 부재 (F019 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F028 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F028 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F032 미적용 가능)"
+    }
+  ],
+  "summary": {
+    "BLOCK": 0,
+    "CONCERN": 0,
+    "INFO": 126,
+    "PASS": 0
+  }
+}

@@ -1,0 +1,1439 @@
+{
+  "ts": "2026-10-16T03:07:35.059998+09:00",
+  "results": [
+    {
+      "id": "LINT-FL",
+      "label": "PASS",
+      "target": "F001",
+      "message": "passes×status 정합성 OK"
+    },
+    {
+      "id": "LINT-FL",
+      "label": "PASS",
+      "target": "F002",
+      "message": "passes×status 정합성 OK"
+    },
+    {
+      "id": "LINT-FL",
+      "label": "PASS",
+      "target": "F003",
+      "message": "passes×status 정합성 OK"
+    },
+    {
+      "id": "LINT-STALE",
+      "label": "INFO",
+      "target": "feature_list.json",
+      "message": "in-progress feature 없음 — 검사 대상 0건"
+    },
+    {
+      "id": "LINT-AC",
+      "label": "PASS",
+      "target": "F001",
+      "message": "acceptance_criteria 3건 — 모호 키워드 없음"
+    },
+    {
+      "id": "LINT-AC",
+      "label": "PASS",
+      "target": "F002",
+      "message": "acceptance_criteria 3건 — 모호 키워드 없음"
+    },
+    {
+      "id": "LINT-AC",
+      "label": "PASS",
+      "target": "F003",
+      "message": "acceptance_criteria 2건 — 모호 키워드 없음"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-001-multi-host-architecture.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-001-multi-host-architecture.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-002-design-review.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-002-design-review.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-002-design-review.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-002-design-review.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-002-design-review.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-002-design-review.md",
+      "message": "feature 참조 정합 OK: F003"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-003-qa-browser.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F004"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-003-qa-browser.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-003-qa-browser.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-003-qa-browser.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-003-qa-browser.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-003-qa-browser.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-003-qa-browser.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F012"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-003-qa-browser.md",
+      "message": "feature 참조 정합 OK: F003"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F010"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F011"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-004-lint-and-index.md",
+      "message": "feature 참조 정합 OK: F001, F003"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F010"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F011"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F012"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F013"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-005-downstream-backup-sync.md",
+      "message": "feature 참조 정합 OK: F001"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F010"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F011"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F012"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F013"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F014"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F015"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-006-design-pick-and-design-variant.md",
+      "message": "feature 참조 정합 OK: F001"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F010"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F011"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F012"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F013"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F014"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F015"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F016"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F017"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-007-llm-wiki-knowledge-graph.md",
+      "message": "feature 참조 정합 OK: F001, F002"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F005"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F007"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F008"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F009"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F010"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F011"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F012"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F013"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F014"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F015"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F016"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F017"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "PASS",
+      "target": "ADR-008-heterogeneous-agent-orchestration.md",
+      "message": "feature 참조 정합 OK: F001, F002"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F006"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F013"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F015"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F016"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F017"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F018"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-009-opencode-host-adapter.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F019"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-010-hermes-overlay.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F016"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-011-product-manager-variant.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F018"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-014-loop-engineering-verify-loop.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F020"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-015-main-loope-ssot.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F020"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-015-main-loope-ssot.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F021"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-016-model-alias-refresh.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F022"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-017-localllm-loope-lineage.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F015"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-017-localllm-loope-lineage.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F016"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-017-localllm-loope-lineage.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F018"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-017-localllm-loope-lineage.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F020"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-017-localllm-loope-lineage.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F021"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-017-localllm-loope-lineage.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F023"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-018-deterministic-cycle-driver.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F025"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-019-autoresearch-experiment-loop.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F026"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-019-autoresearch-experiment-loop.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F027"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-020-aif-judgment-overlay.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F028"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-024-verify-loop-derived-state.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F019"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "BLOCK",
+      "target": "ADR-024-verify-loop-derived-state.md",
+      "message": "헤더에 선언된 주 feature ID가 feature_list.json에 없음: F020"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-024-verify-loop-derived-state.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F029"
+    },
+    {
+      "id": "LINT-ADR",
+      "label": "INFO",
+      "target": "ADR-024-verify-loop-derived-state.md",
+      "message": "본문 참조 feature ID가 feature_list.json에 없음 (예시/미래계획일 수 있음): F030"
+    },
+    {
+      "id": "LINT-LEARN",
+      "label": "INFO",
+      "target": "learnings.jsonl",
+      "message": "파일 없음 — 검사 스킵"
+    },
+    {
+      "id": "LINT-MIRROR",
+      "label": "INFO",
+      "target": "claude.gstack/harness/.claude/",
+      "message": "디렉토리 없음"
+    },
+    {
+      "id": "LINT-SSOT",
+      "label": "INFO",
+      "target": "claude.loope/",
+      "message": "변형 없음 — 검사 생략"
+    },
+    {
+      "id": "LINT-ATL",
+      "label": "INFO",
+      "target": "claude.vela.*",
+      "message": "vela 변형 없음 — 검사 생략"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack/.claude/settings.json",
+      "message": "파일 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack/harness/CLAUDE.md",
+      "message": "파일 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 부재 (F011/F012 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 부재 (F011/F012 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 부재 (F011/F012 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 부재 (F012/F013 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 부재 (F012/F013 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 부재 (F013 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F015 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F015 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F015 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F016 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F018 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 부재 (F019 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F020 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 부재 (F028 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 부재 (F028 미적용 가능)"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude",
+      "message": "claude 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack",
+      "message": "claude.gstack 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto",
+      "message": "claude.gstack.auto 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design",
+      "message": "claude.gstack.auto.design 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki",
+      "message": "claude.gstack.auto.design.wiki 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.gstack.auto.design.wiki.orch",
+      "message": "claude.gstack.auto.design.wiki.orch 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.hermes",
+      "message": "claude.hermes 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productmgr",
+      "message": "claude.productmgr 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.productnw",
+      "message": "claude.productnw 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.loope",
+      "message": "claude.loope 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.aif",
+      "message": "claude.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm",
+      "message": "localllm 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.nem",
+      "message": "localllm.nem 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "localllm.aif",
+      "message": "localllm.aif 변형 디렉토리 부재 — 건너뜀"
+    },
+    {
+      "id": "LINT-MR",
+      "label": "INFO",
+      "target": "claude.vela.v0.1",
+      "message": "claude.vela.v0.1 변형 부재 (F032 미적용 가능)"
+    }
+  ],
+  "summary": {
+    "BLOCK": 19,
+    "CONCERN": 0,
+    "INFO": 206,
+    "PASS": 13
+  }
+}
