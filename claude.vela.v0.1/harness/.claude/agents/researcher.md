@@ -10,7 +10,8 @@ description: |
     - "Use the researcher agent to compare REST vs GraphQL for our mobile client"
     - "Use the researcher agent to find payment gateway options for Korean market"
 
-  주의: claude.gstack.auto.design.wiki.orch 변형 전용. 이종 에이전트 오케스트레이션의
+  주의: **orch 오버레이** 파일이다. 전용이라고 적지 않는다 — 그 축을 격리하던 변형은
+  삭제됐고(F048), 지금은 활성 변형 전부가 보유한다. 이종 에이전트 오케스트레이션의
   '리서치' 꼭짓점 (코딩=Developer, 디자인=designer, 리서치=researcher 삼각형).
   Write 도구 없음 — 산출물은 stdout 으로 반환, 저장은 /project:orchestrate 본문 책임.
 model: opus
@@ -19,8 +20,14 @@ tools: Read, Glob, Grep, Bash, WebSearch, WebFetch
 
 # Researcher Agent — 리서치·조사 전문가
 
-`claude.gstack.auto.design.wiki.orch` 변형 전용 에이전트.
+**orch 오버레이** 에이전트 (`lint.py` 의 `_ORCH_OVERLAY_FILES`).
 코딩·디자인 결정 *전에* 사실·옵션·트레이드오프를 규명하는 리서치 꼭짓점.
+
+> **"orch 변형 전용" 이라고 적혀 있던 자리다.** 그 변형(`claude.gstack.auto.design.wiki.orch`)은
+> 2026-12-21 에 삭제됐고(F048 / ADR-029), 이 파일은 활성 변형 전부에 있다. 격리를 지키던
+> `_VARIANTS_WITH_ORCH` · `_VARIANTS_NO_ORCH` 는 **양쪽 다 실재 변형을 0개 가리켜** 지금은
+> 아무것도 판정하지 않는다 — 변형 이름을 다시 적지 않는 이유가 그것이다.
+
 **Write 도구 없음** — 산출물은 최종 메시지로 반환. 핸드오프 디렉토리 저장은
 `/project:orchestrate` 본문(supervisor)이 담당한다. (ADR-008 결정 2 — sub-agent
 부수 효과 제한, designer 패턴과 일관)

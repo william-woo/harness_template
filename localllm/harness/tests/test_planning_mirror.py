@@ -151,6 +151,50 @@ class RealTreeMirrorTest(unittest.TestCase):
         self.assertTrue(self.main, "메인 쪽 추적 파일이 0건 — 경로가 바뀌었다")
         self.assertTrue(self.tmpl, "템플릿 쪽 추적 파일이 0건 — 경로가 바뀌었다")
 
+    def test_동명_두_에이전트가_갈라진_채로_있다(self):
+        """
+        `product-manager.md` 가 **둘인데 어느 검사기도 둘의 관계를 지키지 않았다**
+        (F045 AC7-A).
+
+        개명하는 길도 있었지만 택하지 않았다 — 두 문서 다 그 역할의 이름이 맞고,
+        이름을 비트는 것은 호출 어휘(`Use the product-manager agent to …`)를 포트마다
+        갈라 놓는다. 대신 **'걷어낸 것' 을 테스트로 고정한다**: 기획 쪽에 개발
+        라이프사이클의 기제(`--from=` 중간 진입 · `passes` · `product-cycle` 단계
+        게이트)가 **없어야** 한다. 섞이면 그 순간 둘은 '다른 문서' 가 아니라
+        '한쪽만 낡은 사본' 이 된다.
+
+        **인용(`>`)은 본문에서 걷어낸다.** 기획 쪽 문서는 두 문서의 관계를 설명하며
+        그 토큰들을 **인용한다** — 설명을 지워야 통과하는 가드는 설명을 지우게 만든다
+        (`handoff` 게이트에서 주석을 걷어내는 것과 같은 이유).
+
+        **양방향으로 본다.** 메인 쪽이 그 기제를 잃으면 이 테스트는 아무것도 지키지
+        못하므로, 거기 있다는 것부터 고정한다.
+        """
+        markers = ("--from=", "passes", "product-cycle", "단계 게이트")
+        main_agent = _PROJECT_ROOT / ".claude" / "agents" / "product-manager.md"
+        plan_agent = _MAIN_PLAN / ".claude" / "agents" / "product-manager.md"
+        if not main_agent.is_file():
+            self.skipTest("개발 하네스 밖 — 비교할 동명 문서가 없다")
+        self.assertTrue(plan_agent.is_file(), f"기획 쪽 에이전트가 없다: {plan_agent}")
+
+        def body(path: Path) -> str:
+            """인용(설명) 줄을 걷어낸 본문 — 에이전트가 **따라 하는 자리**."""
+            return "\n".join(line for line in path.read_text(encoding="utf-8").splitlines()
+                             if not line.lstrip().startswith(">"))
+
+        main_body, plan_body = body(main_agent), body(plan_agent)
+        for marker in markers:
+            with self.subTest(기제=marker):
+                self.assertIn(
+                    marker, main_body,
+                    f"메인 PM 이 `{marker}` 를 더 이상 쓰지 않는다 — 그러면 아래 "
+                    "단언은 '걷어냈다' 가 아니라 '애초에 없었다' 를 본다")
+                self.assertNotIn(
+                    marker, plan_body,
+                    f"기획 PM 본문에 `{marker}` 가 들어왔다 — 기획 하네스에는 그 "
+                    "단계도 그 권한 필드도 **없다**. 동명 두 문서가 갈라져 있다는 "
+                    "것이 ADR-026 결정 6 의 전제다")
+
     def test_변형_안에_사본이_남아_있지_않다(self):
         """결정 19-bis 는 **한 벌**이다. 변형 안에 남으면 가드 밖 사본이 생긴다.
 

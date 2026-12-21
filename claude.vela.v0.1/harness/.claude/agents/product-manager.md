@@ -9,7 +9,8 @@ description: |
   예:
     - "Use the product-manager agent to scope a notification feature for our mobile users"
     - "Use the product-manager agent to turn this vague idea into a prioritized product brief"
-  주의: claude.productmgr 변형 전용. /project:product-cycle 의 1단계로 자주 호출된다.
+  주의: **pm 오버레이**를 보유한 변형에 있다 — 어느 변형인지는 여기 적지 않는다
+  (`lint.py` 의 `_VARIANTS_WITH_PM` 이 SSOT). /project:product-cycle 의 1단계로 자주 호출된다.
 model: opus
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---

@@ -40,7 +40,7 @@ python3 .codex/bin/plan_lint.py targets                                # 검사 
 ```
 범위: 문서 1건 · 노드 A2건 / P1건 / R3건 / U1건 · 지표 M2건
 PLAN-MET     BLOCK    docs/product/x-brief.md :: M1
-                     기한 '3분기 내' 이 `YYYY-MM-DD` 가 아니다 — …
+                     기한 '3분기 내' 을 날짜로 읽을 수 없다 — …
 
 1 BLOCK / 0 CONCERN / 0 INFO / <나머지> PASS
 ```

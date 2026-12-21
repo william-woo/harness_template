@@ -15,20 +15,7 @@
       "Bash(rm -rf ~/*)",
       "Bash(rm -rf $HOME)",
       "Bash(rm -rf $HOME/*)",
-      "mcp__claude_ai_Atlassian_Rovo__addCommentToJiraIssue",
-      "mcp__claude_ai_Atlassian_Rovo__addTeamworkGraphContext",
-      "mcp__claude_ai_Atlassian_Rovo__addWorklogToJiraIssue",
-      "mcp__claude_ai_Atlassian_Rovo__createCompassComponent",
-      "mcp__claude_ai_Atlassian_Rovo__createCompassComponentRelationship",
-      "mcp__claude_ai_Atlassian_Rovo__createCompassCustomFieldDefinition",
-      "mcp__claude_ai_Atlassian_Rovo__createConfluenceFooterComment",
-      "mcp__claude_ai_Atlassian_Rovo__createConfluenceInlineComment",
-      "mcp__claude_ai_Atlassian_Rovo__createConfluencePage",
-      "mcp__claude_ai_Atlassian_Rovo__createIssueLink",
-      "mcp__claude_ai_Atlassian_Rovo__createJiraIssue",
-      "mcp__claude_ai_Atlassian_Rovo__editJiraIssue",
-      "mcp__claude_ai_Atlassian_Rovo__transitionJiraIssue",
-      "mcp__claude_ai_Atlassian_Rovo__updateConfluencePage"
+      "mcp__claude_ai_Atlassian_Rovo"
     ],
     "ask": [
       "Bash(find * -delete*)",
@@ -43,7 +30,8 @@
       "Bash(gh pr merge *)"
     ]
   },
-  "$note_3c": "Atlassian 변경 도구는 ask 가 아니라 deny 다. 3-C 철칙은 '허락한 대상에만 쓴다' 인데, 대상 허용 목록(atlassian-targets.json)과 그것을 강제하는 PreToolUse 훅이 v0.1 에 없다. ask 는 호출마다 사람에게 묻지만 대상을 제한하지 못하므로, 허용 목록 없는 ask 는 승인 피로 한 번에 엉뚱한 스페이스로 발행된다. 기획 산출물을 Confluence 에 발행할 일이 생기면 vela 계열 하네스에서 그 apparatus 와 함께 한다.",
+  "$note_3c": "Atlassian 은 변경 도구를 이름마다 거부하지 않고 **커넥터 전체**를 거부한다. 3-C 철칙은 '허락한 대상에만 쓴다' 인데, 대상 허용 목록(atlassian-targets.json)과 그것을 강제하는 PreToolUse 훅이 v0.1 에 없기 때문이다. ask 는 호출마다 사람에게 묻지만 대상을 제한하지 못한다.",
+  "$note_3c_why_whole": "전 판은 변경 도구 **이름을 열거**했다. 그것은 메인 훅 정규식·vela settings 에 이은 **셋째 사본**이었고, 셋 중 어느 것도 다른 둘과 맞춰지지 않았다. 더 나쁜 것은 '새 도구가 생기면 어떻게 되는가' 의 답이었다 — 메인 훅은 정규식이라 자동으로 잡지만 열거는 **조용히 빠진다**. 그래서 열거를 없앴다: 커넥터 전체를 거부하면 새 도구도 같은 날부터 거부된다. 조회까지 막히는 것은 감수한다 — 이 하네스는 Atlassian 을 읽지도 쓰지도 않고, Codex 포트는 아예 MCP 서버를 등록하지 않는다(.codex/config.toml). 두 포트가 같은 폭으로 막는 상태를 tests/test_planning_openai_port.py 가 지킨다.",
   "$note_hooks": "훅을 두지 않는다 — 메인의 pre-bash-auto-boundary-check.sh 를 복사하면 사본이 둘이 되어 갈린다. 그 대가로 2차 방어(패턴 매칭)가 없으므로, 선언 규칙이 못 잡는 삭제 경로(복합 명령 `rm … ; mkdir …`, python3 스크립트 내 삭제)는 에이전트가 행동 규칙으로 막는다. 삭제가 필요하면 새 디렉토리를 쓰는 쪽을 먼저 검토한다.",
   "$note_scope": "ADR-015 결정 2 — settings.json 은 머신·프로젝트 로컬이라 템플릿 미러 대상이 아니다."
 }

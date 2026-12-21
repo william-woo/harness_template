@@ -172,9 +172,21 @@ SCOPE 는 교집합 ∅ 로, MET 은 대상 0 으로 전부 초록이 된다.
 |---|---|---|
 | **3-A 삭제** | `rm`/`rmdir`/`unlink`/`shred`/`git clean`/`trash`/`find … -delete` | `permissions.ask` (선언) |
 | **3-B PR** | `gh pr create` / `gh pr merge` | `permissions.ask` (선언) |
-| **3-C Atlassian 쓰기** | Confluence·Jira 변경 도구 전부 | **`permissions.deny` — 전면 거부** |
+| **3-C Atlassian** | 커넥터 **전체** (변경·조회 가리지 않고) | **`permissions.deny` — 전면 거부** |
 
 그 밖(파일 편집·커밋·`git push`·테스트·검사기)은 **승인 없이 자율 진행**한다.
+
+### 변경 도구 이름을 열거하지 않는 이유
+
+전 판은 `createConfluencePage` 식으로 **이름을 열거**했다. 그 목록은 메인 하네스의
+훅 정규식·vela `settings.json` 에 이은 **셋째 사본**이었고, 셋을 맞추는 검사기는
+어디에도 없었다. 더 나쁜 것은 "새 도구가 생기면 어떻게 되는가" 의 답이 사본마다
+달랐다는 것이다 — 메인 훅은 정규식이라 자동으로 잡지만, 열거는 **조용히 빠진다**.
+
+그래서 열거를 없애고 **커넥터 전체**를 거부한다. 새 도구도 같은 날부터 막힌다.
+조회까지 막히는 것은 감수한다 — 이 하네스는 Atlassian 을 읽지도 쓰지도 않고,
+Codex 포트는 아예 **MCP 서버를 등록하지 않는다**. 두 포트가 같은 폭으로 막는
+상태를 메인 리포의 `tests/test_planning_openai_port.py` 가 지킨다.
 
 ### 3-C 를 ask 가 아니라 deny 로 둔 이유
 
