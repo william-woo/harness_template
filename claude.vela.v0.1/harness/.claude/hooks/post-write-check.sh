@@ -11,6 +11,8 @@
 
 set -eo pipefail
 
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
 INPUT=$(cat)
 
 # tool_input.file_path 추출
@@ -157,6 +159,48 @@ PYEOF
     echo "🚫 [harness] feature_list.json 무결성 위반" >&2
     echo "   $VIOLATION" >&2
     exit 2
+  fi
+
+  # ── Feature 가 열리는 순간 학습을 인출한다 (F050 AC1) ──────────────
+  # 여기가 **배선**이다. 문서에 "인출하세요" 라고 적는 것은 배선이 아니다 —
+  # `regenerate-index` 는 네 문서에 인용돼 있고 호출은 0건이며 그래서
+  # docs/index.md 가 6개월 낡았다. 하네스가 Feature 가 열리는 것을 실제로
+  # 보는 지점은 여기 하나뿐이고, 훅은 에이전트의 기억력에 기대지 않는다.
+  OPENED=$(python3 - "$PREV_TMP" "$CURR_TMP" <<'PYEOF'
+import json, sys, os
+
+def load(path):
+    try:
+        if os.path.getsize(path) == 0:
+            return None
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else None
+    except (json.JSONDecodeError, OSError):
+        return None
+
+prev, curr = load(sys.argv[1]), load(sys.argv[2])
+if curr is None:
+    sys.exit(0)
+prev_st = {f["id"]: f.get("status") for f in (prev or [])
+           if isinstance(f, dict) and "id" in f}
+for f in curr:
+    if not isinstance(f, dict) or f.get("status") != "in-progress":
+        continue
+    # 이미 in-progress 였으면 '여는 순간' 이 아니다 — 매 편집마다 울리지 않는다
+    if prev_st.get(f.get("id")) != "in-progress":
+        print(f.get("id", ""))
+PYEOF
+) || OPENED=""
+
+  RECALL="$PROJECT_DIR/.claude/bin/learn_recall.py"
+  if [ -n "$OPENED" ] && [ -f "$RECALL" ]; then
+    for FID in $OPENED; do
+      # 인출이 0건이어도(exit 2) 말뭉치를 못 읽어도(exit 1) 편집을 막지 않는다.
+      # 다만 **조용하지는 않다** — 두 경우의 문구가 서로 다르고, 호출 자체는
+      # analytics.jsonl 에 남는다 (learn_recall.py 가 스스로 기록한다).
+      python3 "$RECALL" feature "$FID" --source post-write-hook >&2 || true
+    done
   fi
 fi
 

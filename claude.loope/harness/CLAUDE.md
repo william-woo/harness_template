@@ -428,6 +428,28 @@ git 이력에 있고, 그것을 지키던 `LINT-FREEZE`·`freeze-manifest.json` 
 /project:learn export            # CLAUDE.md 형식으로 내보내기
 ```
 
+### 학습 **인출** — 배선과 관측 (F050 / ADR-030)
+
+```bash
+python3 .claude/bin/learn_recall.py feature F0XX     # Feature 질의(title+scope+AC 2건)로 인출
+python3 .claude/bin/learn_recall.py recall "<질의>"   # 자유 문구로 인출
+python3 .claude/bin/learn_recall.py capture-report    # 이번 세션 학습 포획 건수 (보고만)
+python3 .claude/bin/learn_recall.py resolve <keyA> <keyB> --reason "…"  # LINT-LEARN 모순 해소
+python3 .claude/bin/learn_recall.py self              # 경로·쓰기 가능 점검
+```
+
+> **대개 직접 부르지 않는다.** Feature 가 `in-progress` 로 **열리는 순간**
+> `post-write-check.sh` 훅이 자동으로 인출한다 — 커맨드 문서에 "부르세요" 라고
+> 적는 것은 배선이 아니기 때문이다 (`regenerate-index` 전례). 직접 부를 때는
+> 이미 `in-progress` 인 Feature 를 **재개**할 때다 (훅이 의도적으로 침묵한다).
+>
+> **종료 코드를 세 갈래로 읽는다** — 0 인출 / 2 판정할 것 없음(매칭 0건·말뭉치 없음,
+> 문구가 다르다) / **1 말뭉치를 읽지 못함**. 줄 하나라도 깨지면 **순위를 내지 않는다**.
+>
+> 호출은 `analytics.jsonl` 에 `learn_recall` 이벤트로 남고 `/project:retro` 가 센다.
+> 2026-12-22 실측에서 **인출 이벤트가 0건**이었다 — 기제가 있어도 불리지 않으면
+> 없는 것과 같고, 불렸는지조차 모르면 고칠 수도 없다 (`docs/measurements/`).
+
 ### 안전 모드 (Phase 1 업그레이드)
 ```
 /project:freeze                  # 편집을 특정 디렉토리로 제한
@@ -659,7 +681,8 @@ Phase 1·2 업그레이드로 추가된 프로젝트 로컬 상태:
 |---|---|---|
 | `.claude/state/checkpoints/*.md` | 구조화된 세션 인계 (`/project:context-save` 생성) | ✅ 커밋 대상 |
 | `.claude/state/learnings.jsonl` | 프로젝트 학습 누적 로그 (JSONL) | ✅ 커밋 대상 |
-| `.claude/state/analytics.jsonl` | handoff·session_end·review 이벤트 로그 (`/project:retro` 분석용) | ✅ 커밋 대상 |
+| `.claude/state/analytics.jsonl` | handoff·session_end·review·**learn_recall** 이벤트 로그 (`/project:retro` 분석용) | ✅ 커밋 대상 |
+| `.claude/state/learn-resolutions.jsonl` | `LINT-LEARN` 모순의 **해소 기록** — 사람의 판단이므로 팀이 공유한다 (F050) | ✅ 커밋 대상 |
 | `.claude/state/freeze-dir.txt` | `/project:freeze` 경계 (세션 로컬) | ❌ gitignore |
 | `.claude/state/qa-browser/` | qa-browser 스크린샷·실행 로그 (`/project:qa-browser` 생성) | ❌ gitignore |
 | `.claude/state/qa-browser/screenshots/` | qa-browser 스크린샷 (binary — F008) | ❌ gitignore |

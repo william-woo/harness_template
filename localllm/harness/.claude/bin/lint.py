@@ -526,6 +526,57 @@ _POSITIVE_KEYWORDS = [
 ]
 
 
+def _learn_key(entry: dict) -> str:
+    """학습 한 건의 식별자. 두 세대 스키마를 **한 derivation 으로** 읽는다.
+
+    구세대는 `key`, 신세대는 `id`/`title` 을 쓴다. 이 함수가 `learn_recall.py` 의
+    `load_corpus()` 와 같은 순서를 쓰지 않으면, 여기서 보고한 key 로는 해소를
+    기록할 수 없다 (`resolve` 가 '말뭉치에 없는 key' 로 거부한다).
+    """
+    return (entry.get("key") or entry.get("id") or entry.get("title")
+            or f"line{entry.get('_lineno', '?')}")
+
+
+def _learn_text(entry: dict) -> str:
+    """학습 한 건의 본문. 구세대 `insight` / 신세대 `body`·`summary`.
+
+    전 판은 `insight` 만 봤다. 그래서 신세대 스키마로 들어온 학습(2026-10 이후)은
+    모순 검사의 **대상이 아예 아니었다** — 114건 중 50건이 검사되지 않는데 결과는
+    "114건 검사 완료" 로 나왔다. 이 Feature 가 고발하는 바로 그 모양이다.
+    """
+    return entry.get("insight") or entry.get("body") or entry.get("summary") or ""
+
+
+def _clause_sentiments(text: str) -> list:
+    """문장 단위로 극성을 판정한다. **글 전체가 아니라 절에 붙인다.**
+
+    전 판은 글에 `금지` 가 한 번이라도 나오면 글 전체를 '부정' 으로 보고, 그 극성을
+    글 안의 **모든** 주제어에 퍼뜨렸다. 그래서 "LINT-MR 자동 강제 (허용 방향 +
+    **금지** 방향 양쪽)" 이라는 절 하나가 같은 글의 `의존성`·`wiki`·`재사용` 까지
+    부정으로 물들였고, 20건 중 다수가 그렇게 만들어진 가짜였다. 주제어는 극성
+    키워드와 **같은 문장**에 있을 때만 그 극성을 받는다.
+
+    Args:
+        text: 학습 본문.
+
+    Returns:
+        list[(sentiment, topics)]: sentiment 는 `"neg"` 또는 `"pos"`.
+    """
+    out = []
+    for clause in re.split(r"[.!?\n]+", text.lower()):
+        clause = clause.strip()
+        if not clause:
+            continue
+        is_neg = any(kw in clause for kw in _NEGATIVE_KEYWORDS)
+        is_pos = any(kw in clause for kw in _POSITIVE_KEYWORDS) and not is_neg
+        if not (is_neg or is_pos):
+            continue
+        topics = _extract_topic_words(clause)
+        if topics:
+            out.append(("neg" if is_neg else "pos", topics))
+    return out
+
+
 def _extract_topic_words(text: str) -> set:
     """
     학습 텍스트에서 주제 단어(명사/식별자)를 추출한다.
@@ -629,28 +680,37 @@ def check_learn() -> list:
         topic_sentiments: dict = {}  # topic_word → {"neg": [key...], "pos": [key...]}
 
         for entry in entries:
-            # insight만 사용 (key는 식별자라 false positive 유발)
-            text = entry.get("insight", "").lower()
-            key = entry.get("key", f"line{entry['_lineno']}")
+            # key 는 식별자라 본문에서 제외한다 (false positive 유발)
+            key = _learn_key(entry)
+            for sentiment, topics in _clause_sentiments(_learn_text(entry)):
+                for topic in topics:
+                    if topic not in topic_sentiments:
+                        topic_sentiments[topic] = {"neg": [], "pos": []}
+                    topic_sentiments[topic][sentiment].append(key)
 
-            is_neg = any(kw in text for kw in _NEGATIVE_KEYWORDS)
-            # 부정 맥락이면 긍정 매칭 제외 — false positive 감소
-            is_pos = (any(kw in text for kw in _POSITIVE_KEYWORDS) and not is_neg)
+        # 해소 기록 — **읽지 못하면 아무것도 인정하지 않는다** (fail-closed).
+        # 낡거나 깨진 면죄부로 모순이 조용히 통과하는 것이, 모순이 보고되는 것보다
+        # 나쁘다. 해소는 두 학습의 **본문에 묶여** 있어서 글이 바뀌면 만료된다.
+        resolutions, res_error = {}, ""
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from learn_recall import read_resolutions, resolution_digest
+            resolutions, res_error = read_resolutions()
+        except ImportError as exc:
+            res_error = f"learn_recall 모듈 없음 — {exc}"
+            resolution_digest = None
+        if res_error:
+            results.append(_issue(
+                checker, CONCERN, "learn-resolutions.jsonl",
+                f"해소 기록을 읽지 못했다 — {res_error}. 어떤 해소도 인정하지 않는다."
+            ))
+            resolutions = {}
 
-            if not (is_neg or is_pos):
-                continue
-
-            topics = _extract_topic_words(text)
-            for topic in topics:
-                if topic not in topic_sentiments:
-                    topic_sentiments[topic] = {"neg": [], "pos": []}
-                if is_neg:
-                    topic_sentiments[topic]["neg"].append(key)
-                if is_pos:
-                    topic_sentiments[topic]["pos"].append(key)
+        text_by_key = {_learn_key(e): _learn_text(e) for e in entries}
 
         # 모순: 동일 topic에 neg와 pos 모두 등장
         contradiction_reported = set()
+        resolved_count = 0
         for topic, sentiments in topic_sentiments.items():
             negs = sentiments["neg"]
             poss = sentiments["pos"]
@@ -674,20 +734,40 @@ def check_learn() -> list:
                 continue
             contradiction_reported.add(pair_key)
 
+            ack = resolutions.get(frozenset(pair_key)) if resolution_digest else None
+            if ack:
+                current = resolution_digest([(k, text_by_key.get(k, "")) for k in pair_key])
+                if current == ack["digest"]:
+                    resolved_count += 1
+                    results.append(_issue(
+                        checker, INFO, f"learnings:topic={topic}",
+                        f"모순 해소됨 ({pair_key[0]!r} ↔ {pair_key[1]!r}) — {ack['reason']}"
+                    ))
+                    continue
+                results.append(_issue(
+                    checker, CONCERN, f"learnings:topic={topic}",
+                    f"해소 기록이 **만료**됐다 ({pair_key[0]!r} ↔ {pair_key[1]!r}) — "
+                    f"두 학습 중 하나의 본문이 바뀌었다. 다시 판단하고 기록한다."
+                ))
+                continue
+
             results.append(_issue(
                 checker, CONCERN,
                 f"learnings:topic={topic}",
-                f"모순 가능성 — 부정: {negs[0]!r}, 긍정: {poss[0]!r} (동일 주제 {topic!r})"
+                f"모순 가능성 — 부정: {negs[0]!r}, 긍정: {poss[0]!r} (동일 주제 {topic!r}). "
+                f"모순이 아니면: learn_recall.py resolve {negs[0]!r} {poss[0]!r} --reason '…'"
             ))
 
         concern_count = sum(1 for r in results if r["label"] == CONCERN)
+        detail = (f"{len(entries)}건 검사"
+                  + (f", 해소 {resolved_count}건" if resolved_count else ""))
         if concern_count == 0:
             results.append(_issue(checker, PASS, "learnings.jsonl",
-                                  f"명백한 모순 없음 ({len(entries)}건 검사)"))
+                                  f"미해소 모순 없음 ({detail})"))
         else:
             # 검사 완료 표시 (CONCERN 있어도 검사 자체는 성공)
             results.append(_issue(checker, INFO, "learnings.jsonl",
-                                  f"총 {len(entries)}건 검사 완료 — CONCERN {concern_count}건 (단순 키워드 휴리스틱)"))
+                                  f"총 {detail} 완료 — CONCERN {concern_count}건 (단순 키워드 휴리스틱)"))
 
     except Exception as exc:  # noqa: BLE001
         results.append(_issue(checker, INFO, "learnings.jsonl", f"검사 중 오류 — {exc}"))
