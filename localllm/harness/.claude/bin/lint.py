@@ -1344,6 +1344,11 @@ _SCOPE_RULES = (
          guard="`LINT-CO`", reason="MAIN 전용 이벤트 로그",
          inside=[".claude/state/analytics.jsonl"],
          outside=[".claude/state/product-cycle/README.md"]),
+    dict(kind="exact", pattern=".claude/state/learn-resolutions.jsonl", scope={"ssot"},
+         guard="`LINT-CO`", reason="MAIN 전용 모순 해소 기록 (F050) — 이 리포의 학습에 "
+                                  "대한 판단이라 변형으로 가져갈 대상이 아니다",
+         inside=[".claude/state/learn-resolutions.jsonl"],
+         outside=[".claude/state/verify-loop/README.md"]),
     dict(kind="prefix", pattern=".claude/design/", scope={"ssot"},
          guard="`LINT-CO` — 변형 트리 보유 0 이라 CO 에서는 애초에 아무것도 막지 않았다",
          reason="`design_pick.py apply` 의 프로젝트 로컬 산출물",
