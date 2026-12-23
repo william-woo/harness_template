@@ -105,7 +105,10 @@ def load_corpus(path=None):
     rows = []
     try:
         text = src.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
+        # `UnicodeDecodeError` 는 `ValueError` 계열이라 `OSError` 로는 **잡히지 않는다**.
+        # 전 판은 바이트가 깨진 말뭉치에서 트레이스백으로 죽었고, 그러면 `corpus_error`
+        # 이벤트조차 남지 않는다 — 읽기 실패가 **관측되지 않는** 한 가지 입력이 있었다.
         return [], CORPUS_ERROR, f"읽기 실패 — {exc}"
 
     for i, line in enumerate(text.splitlines()):
@@ -228,6 +231,12 @@ def resolution_digest(pairs) -> str:
 def read_resolutions(path=None):
     """해소 기록을 읽는다. **읽지 못하면 아무것도 인정하지 않는다** (fail-closed).
 
+    읽기 실패의 입력을 **열거해서** 닫는다 — 파일 없음 · OSError · 디코드 실패 ·
+    JSON 오류 · 비객체 줄 · 형식 오류. 전 판은 이 중 **JSON 오류 하나에서만**
+    fail-closed 였고, 나머지는 트레이스백으로 죽어 `check_learn` 의 포괄 `except` 에
+    INFO 한 줄로 삼켜졌다. 그 INFO 뒤에서는 CONCERN 도 PASS 도 나오지 않는다 —
+    모순이 재보고되지도, 통과가 선언되지도 않는 **판정 부재**가 초록처럼 보였다.
+
     Returns:
         (mapping, error): mapping 은 `frozenset({keyA, keyB}) → {digest, reason, ts}`.
             error 가 비어 있지 않으면 mapping 은 **빈 사전**이고, 호출자는 모든
@@ -239,7 +248,7 @@ def read_resolutions(path=None):
     out = {}
     try:
         text = src.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return {}, f"읽기 실패 — {exc}"
     for i, line in enumerate(text.splitlines()):
         line = line.strip()
@@ -249,6 +258,8 @@ def read_resolutions(path=None):
             raw = json.loads(line)
         except json.JSONDecodeError as exc:
             return {}, f"{src.name}:{i + 1} JSON 파싱 실패 — {exc}"
+        if not isinstance(raw, dict):
+            return {}, f"{src.name}:{i + 1} 객체가 아님"
         pair = raw.get("pair")
         if not (isinstance(pair, list) and len(pair) == 2 and raw.get("digest")):
             return {}, f"{src.name}:{i + 1} 형식 오류 — pair 2건과 digest 가 필요하다"
@@ -339,7 +350,7 @@ def _load_features():
         return [], f"{FEATURES} 없음"
     try:
         data = json.loads(FEATURES.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return [], f"읽기 실패 — {exc}"
     if not isinstance(data, list):
         return [], "feature_list.json 은 배열이어야 한다"
@@ -350,7 +361,9 @@ def query_for(feature: dict) -> str:
     """Feature 를 열 때 하네스가 쥐고 있는 텍스트로 질의를 만든다.
 
     `title + scope + 앞 AC 2건` — 측정 3 이 잰 바로 그 질의다 (F040 은 이 질의로
-    해당 학습을 1위에 올렸다). 바꾸면 그 측정은 더 이상 이 배선을 설명하지 않는다.
+    해당 학습을 1위에 올렸다. 다만 그 모의는 **지금의 말뭉치 전체**를 보므로 시간
+    누수가 있다 — ADR-030 '정직한 한계'). 바꾸면 그 측정은 더 이상 이 배선을
+    설명하지 않는다.
     """
     parts = [feature.get("title", "")]
     parts += feature.get("scope", []) or []
@@ -398,7 +411,9 @@ def do_capture_report(as_json: bool) -> int:
                 if event.get("event") == "session_end" and isinstance(
                         event.get("learn_total"), int):
                     baseline = event["learn_total"]
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            # 기준선을 읽지 못한 것은 '0 건' 이 아니라 **모름**이다. 아래에서
+            # `delta is None` 으로 갈라져 '모름' 으로 보고된다.
             baseline = None
 
     delta = None if (total is None or baseline is None) else total - baseline

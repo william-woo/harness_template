@@ -1,6 +1,8 @@
 # ADR-021: 모델 전용 변형 분기 — localllm.nem (nemotron 기반 하네스)
 
-> Feature: F030 — localllm.nem 변형 신설 (후속 F031 = localllm.gem)
+> Feature: F030 — localllm.nem 변형 신설
+> (후속 F031 은 `localllm.gem` 이 **되지 않았다** — nemotron 이 드러낸 결함을 좇아
+> **모델 무관 도구 지시**로 귀결됐다: ADR-022. gemma 변형은 만들어진 적이 없다)
 > 상태: `Accepted` (구현 — 변형 신설 + 추론 예산 등재 자동화)
 > 개정: 2026-09-28 — **A/B 완료**. 부모 우세이고 원인은 품질이 아니라 **예산 구조**다 (측정 11 결과 14)
 > 관련: ADR-009(OpenCode 호스트 어댑터), ADR-017(localllm loope 계보), ADR-019(autoresearch),

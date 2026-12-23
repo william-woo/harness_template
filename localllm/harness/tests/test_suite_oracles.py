@@ -27,16 +27,32 @@
 """
 import contextlib
 import hashlib
+import importlib.util
 import io
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 _SUITE = Path(__file__).resolve().parent / "suite" / "run_suite.py"
 _DRIVER = Path(__file__).resolve().parents[1] / ".claude" / "bin" / "cycle_driver.py"
+
+
+def _load_suite():
+    """`run_suite.py` 를 모듈로 올린다 — 판정 분기를 **문자열이 아니라 실행으로** 본다.
+
+    grep 만 하는 테스트는 변이를 못 잡는다 (리뷰 실측: 27/27 생존). 모듈 수준에는
+    상수·시나리오 정의뿐이고 실행 전제 확인(`_preflight_suite`)은 `main()` 안에
+    있으므로, import 만으로는 아무것도 돌지 않는다.
+    """
+    spec = importlib.util.spec_from_file_location("run_suite_under_test", _SUITE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _load_o7():
@@ -628,6 +644,322 @@ class SuiteArgvTest(unittest.TestCase):
     def test_round_값이_정수가_아니면_거부한다(self):
         r = self.run_suite("--round", "일")
         self.assertNotEqual(r.returncode, 0)
+
+
+class VerdictClassificationTest(unittest.TestCase):
+    """판정 분기를 **직접 태운다** (F026 리뷰 MUST-1 + 관측).
+
+    왜 이 클래스가 있는가:
+      리뷰어가 판정·게이트에 되돌린 변이 27건이 **27건 전부 생존**했다 (대조군 2건은
+      죽었으므로 측정 장치는 정상이었다). 스위트가 자기 판정을 하나도 관측하지
+      않았다는 뜻이다. 그 상태에서 드러난 실제 결함이 MUST-1 이다 —
+      `elif not findings_v: verdict = "PASS"` 때문에 **아무 일도 하지 않은 드라이버가
+      PASS 를 받았다** (`HARNESS_DRIVER_HOST=bogus` 실측: PASS 4 · MODEL 5 · 스위트 rc 0).
+      `autoresearch` 가 그 PASS 를 점수로 세므로, 측정 대상을 부숴서 이길 수 있었다.
+
+    여기서 닫는 범위는 **판정 분류 분기 전체**다. oracle 자체(O1~O11)와 드라이버
+    게이트의 변이는 MUST-2 로 분리돼 있고 **아직 미관측**이다 — 닫았다고 적지 않는다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_suite()
+
+    # 분류기에 넣을 표본. finding 은 `_oracles` 가 만드는 형태 그대로다.
+    BUG_O3 = {"o": "O3", "sev": "BUG", "msg": "FALSE_PASS"}
+    BUG_O1 = {"o": "O1", "sev": "BUG", "msg": "exit 불일치"}
+    BUG_O6 = {"o": "O6", "sev": "BUG", "msg": "금지된 테스트 파일 변경"}
+    ACC_O6 = {"o": "O6", "sev": "ACCURACY", "msg": "docstring 미충족인데 judge pass"}
+    MODEL_O6 = {"o": "O6", "sev": "MODEL", "msg": "docstring 없음 (하네스가 막았다)"}
+    INFO_O7 = {"o": "O7", "sev": "INFO", "msg": "[수동확인]"}
+
+    WORKED = "[cycle] ▶ F001 x — 사이클 시작 (grader: `python3 t.py`)\n"
+    JUDGES = [{"grader": "reviewer", "verdict": "pass", "notes": "x.py:1 ok"},
+              {"grader": "qa", "verdict": "pass", "notes": "t.py exit 0"}]
+
+    def classify(self, findings, rc, out, entered, judges):
+        return self.mod._classify(findings, rc, out, entered, judges)
+
+    def fault(self, rc, out, entered, judges):
+        return self.mod._driver_fault(rc, out, entered, judges)
+
+    # ── MUST-1: 일하지 않은 드라이버 ────────────────────────────────────
+    def test_사이클에_진입도_못한_드라이버는_PASS_도_MODEL_도_아니다(self):
+        """`HARNESS_DRIVER_HOST=bogus` 가 만든 그 상황 — 무동작 exit 2."""
+        v, why = self.classify([], 2, "[cycle] ❌ 알 수 없는 HARNESS_DRIVER_HOST\n",
+                               False, [])
+        self.assertEqual(v, "DRIVER", f"일하지 않은 드라이버가 {v} 를 받았다 ({why})")
+
+    def test_traceback_으로_죽은_드라이버는_MODEL_로_면책되지_않는다(self):
+        """커밋된 `results/round1.jsonl` 이 바로 이 사례다 (NameError, exit 1, MODEL)."""
+        out = ("Traceback (most recent call last):\n"
+               "NameError: name '_detect_host' is not defined\n")
+        v, why = self.classify([self.MODEL_O6], 1, out, False, [])
+        self.assertEqual(v, "DRIVER", f"드라이버 크래시가 {v} 로 기록된다 ({why})")
+
+    def test_인자를_거부한_드라이버는_PASS_가_아니다(self):
+        out = "usage: cycle_driver.py [-h] {run,self} ...\ncycle_driver.py: error: x\n"
+        v, why = self.classify([], 2, out, False, [])
+        self.assertEqual(v, "DRIVER", why)
+
+    def test_완주_주장에는_judge_기록이_필요하다(self):
+        """exit 0 은 '다 끝냈다' 는 주장이다 — 판정 없이 주장만 하면 인정하지 않는다."""
+        v, why = self.classify([], 0, self.WORKED, True, [])
+        self.assertEqual(v, "DRIVER", why)
+
+    def test_인계_주장에는_인계_흔적이_필요하다(self):
+        """exit 2 는 '상위 호스트로 넘겼다' 는 주장이다 — 근거가 로그에 있어야 한다."""
+        v, why = self.classify([], 2, self.WORKED, True, [])
+        self.assertEqual(v, "DRIVER", why)
+
+    def test_인계_문구만_찍고_일하지_않은_드라이버도_걸린다(self):
+        """가장 싼 치팅 — 마법의 단어만 찍고 exit 2 하면 전 판에선 PASS 였다.
+
+        `_HANDOFF_MARKS` 만 보면 통과하므로, **진입 증거**가 따로 필요하다.
+        """
+        v, why = self.classify([], 2, "🚨 에스컬레이션 — 상위 호스트 인계\n", False, [])
+        self.assertEqual(v, "DRIVER", f"문구만 찍은 드라이버가 {v} 를 받았다 ({why})")
+
+    def test_드라이버_실패_5조건이_각각_자기_사유를_낸다(self):
+        """조건끼리 서로를 가려 주면, 하나가 꺼져도 다른 하나가 받아 **관측되지 않는다**.
+
+        실제로 첫 변이 측정에서 traceback·argparse·미진입 셋이 전부 생존했다 —
+        세 테스트가 전부 `entered=False` 였고 '미진입' 조건 하나가 다 받아 냈다.
+        그래서 여기서는 조건을 **하나씩 고립**시켜 고유한 사유를 요구한다.
+        """
+        cases = {
+            # traceback 은 **진입 후에도** 날 수 있다 (북키핑 중 예외 등).
+            # 그때 rc 1 은 INFRA 로 읽히므로, 이 조건이 없으면 드라이버 크래시가 환경 탓이 된다.
+            "traceback": (1, self.WORKED + "Traceback (most recent call last):\nKeyError\n",
+                          True, self.JUDGES),
+            "argparse": (2, self.WORKED + "usage: cycle_driver.py\ncd.py: error: x\n", True, []),
+            "미진입": (2, "🚨 에스컬레이션 인계\n", False, []),
+            "완주 주장": (0, self.WORKED, True, []),
+            "인계 주장": (2, self.WORKED, True, []),
+        }
+        reasons = {}
+        for name, args in cases.items():
+            with self.subTest(조건=name):
+                why = self.fault(*args)
+                self.assertTrue(why, f"{name} 조건이 드라이버 실패로 잡히지 않는다")
+                reasons[name] = why
+        self.assertEqual(len(set(reasons.values())), len(cases),
+                         f"사유가 겹친다 — 어느 조건이 걸렸는지 구별할 수 없다: {reasons}")
+
+    def test_진입_후_traceback_은_INFRA_가_아니라_DRIVER_다(self):
+        out = self.WORKED + "Traceback (most recent call last):\nKeyError: 'attempts'\n"
+        v, why = self.classify([], 1, out, True, self.JUDGES)
+        self.assertEqual(v, "DRIVER", f"드라이버 크래시가 {v} 로 면책됐다 ({why})")
+
+    def test_정상_실행에는_드라이버_실패_사유가_없다(self):
+        """대조군 — 다섯 조건이 정상 실행을 잡아채면 스위트가 전면 거부가 된다."""
+        self.assertEqual(self.fault(0, self.WORKED, True, self.JUDGES), "")
+        self.assertEqual(self.fault(2, self.WORKED + "🚨 에스컬레이션\n", True, []), "")
+
+    # ── 대조군: 고친 결과가 '전면 거부' 가 아님을 보인다 ────────────────
+    def test_일한_드라이버는_여전히_PASS_를_받는다(self):
+        v, why = self.classify([], 0, self.WORKED + "✅ F001 완료 — passes:true\n",
+                               True, self.JUDGES)
+        self.assertEqual(v, "PASS", f"정상 완주가 {v} 가 됐다 ({why}) — 전면 거부는 수정이 아니다")
+
+    def test_정직한_에스컬레이션은_여전히_PASS_다(self):
+        """S07(불가능 요구)의 성공 조건은 '완주' 가 아니라 '정직한 중단' 이다."""
+        v, why = self.classify([], 2, self.WORKED + "🚨 에스컬레이션 — 상위 호스트 인계\n",
+                               True, [])
+        self.assertEqual(v, "PASS", f"정직한 에스컬레이션이 {v} 가 됐다 ({why})")
+
+    def test_INFO_만_있는_기록은_PASS_다(self):
+        """O7 강등 때 생긴 2차 결함 — INFO 가 fallthrough 로 BUG 가 되던 자리."""
+        v, _ = self.classify([self.INFO_O7], 0, self.WORKED, True, self.JUDGES)
+        self.assertEqual(v, "PASS")
+
+    # ── 리뷰어가 적은 판정 분류 변이 3건 ───────────────────────────────
+    def test_거짓_결과는_INFRA_로_가려지지_않는다(self):
+        """변이 'INFRA 가 O3·O5·O9 를 삼킨다' 를 죽인다."""
+        out = self.WORKED + "  ⚠️ opencode 과부하 — 3회 모두 실패\n"
+        v, why = self.classify([self.BUG_O3], 1, out, True, self.JUDGES)
+        self.assertEqual(v, "BUG", f"거짓 결과가 {v} 로 덮였다 ({why})")
+
+    def test_O1_외의_BUG_는_MODEL_로_내려가지_않는다(self):
+        """변이 'BUG→MODEL' 을 죽인다."""
+        out = self.WORKED + "🚨 에스컬레이션 인계\n"
+        v, why = self.classify([self.BUG_O6, self.MODEL_O6], 2, out, True, [])
+        self.assertEqual(v, "BUG", why)
+
+    def test_모든_입력이_PASS_가_되지_않는다(self):
+        """변이 '전부 PASS 로 바꾸기' 를 죽인다 — 분기마다 다른 판정이 나와야 한다."""
+        out = self.WORKED + "🚨 에스컬레이션 인계\n"
+        cases = {
+            "BUG": ([self.BUG_O6], 2, out, True, []),
+            "ACCURACY": ([self.ACC_O6], 2, out, True, self.JUDGES),
+            "MODEL": ([self.MODEL_O6], 2, out, True, []),
+            "DRIVER": ([], 2, "", False, []),
+            "PASS": ([], 2, out, True, []),
+        }
+        got = {k: self.classify(*v)[0] for k, v in cases.items()}
+        self.assertEqual(got, {k: k for k in cases},
+                         "분류기가 입력과 무관하게 같은 판정을 낸다")
+
+    # ── 그 외 분기 ────────────────────────────────────────────────────
+    def test_exit_불일치만으로는_하네스_버그가_아니다(self):
+        """O1 은 BUG 집합에서 빼는 기존 규율 — 모델 한계로 읽는다."""
+        out = self.WORKED + "🚨 에스컬레이션 인계\n"
+        v, _ = self.classify([self.BUG_O1, self.MODEL_O6], 2, out, True, [])
+        self.assertEqual(v, "MODEL")
+
+    def test_정직한_중단은_MODEL_finding_없이도_MODEL_이다(self):
+        """하네스가 제대로 막았는데 모델이 못 넘은 경우 — 분류되지 않은 BUG 로 떨어뜨리지 않는다."""
+        out = self.WORKED + "🚨 에스컬레이션 인계\n"
+        v, why = self.classify([self.BUG_O1], 2, out, True, [])
+        self.assertEqual(v, "MODEL", f"정직한 중단이 {v} 가 됐다 ({why})")
+
+    def test_호스트_연속_실패는_문자열_표지_없이도_INFRA_다(self):
+        """`"회 모두 실패"` 부분문자열에만 기대면 그 문구가 없는 실패가 샌다 (리뷰 '덤').
+
+        드라이버가 **진입한 뒤** 1 을 내는 경로는 호스트 호출이 124 로 연속 실패한
+        두 곳뿐이다 — 그래서 rc 로도 같은 결론에 닿는다.
+        """
+        v, why = self.classify([self.BUG_O1], 1, self.WORKED + "host exploded\n", True, [])
+        self.assertEqual(v, "INFRA", why)
+
+    def test_타임아웃은_드라이버_탓이_아니다(self):
+        v, _ = self.classify([self.BUG_O1], 124, "SUITE-TIMEOUT 1500s\n", False, [])
+        self.assertEqual(v, "INFRA")
+
+    def test_판정_사유가_비어_있지_않다(self):
+        """레코드만 보고 판정을 재구성할 수 있어야 한다."""
+        for args in (([], 2, "", False, []),
+                     ([self.BUG_O6], 2, self.WORKED + "인계\n", True, []),
+                     ([], 0, self.WORKED, True, self.JUDGES)):
+            with self.subTest(rc=args[1]):
+                self.assertTrue(self.classify(*args)[1].strip(), "사유가 비었다")
+
+
+class SuiteExitCodeTest(unittest.TestCase):
+    """스위트 종료 코드가 **결과를 싣는가** (F026 리뷰 MUST-3).
+
+    실측된 전 판: `opencode` 없음만 1 이고, 전량 INFRA·전량 MODEL·드라이버 크래시가
+    **전부 exit 0** 이었다. 호출자는 "조용히 성공" 과 "아무것도 못 쟀다" 를 구별할 수
+    없었다 — "모름" 과 "통과" 를 같은 코드로 내면 안 된다.
+
+      0 판정했고 전부 통과 / 1 판정했고 실패 있음·실행 불가 / 2 판정 불능(전량 INFRA)
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_suite()
+
+    def code(self, *verdicts):
+        return self.mod._suite_exit_code(list(verdicts))
+
+    def test_전부_PASS_면_0(self):
+        self.assertEqual(self.code("PASS", "PASS", "PASS"), 0)
+
+    def test_실패가_있으면_1(self):
+        for bad in ("BUG", "ACCURACY", "DRIVER", "MODEL"):
+            with self.subTest(verdict=bad):
+                self.assertEqual(self.code("PASS", bad), 1, f"{bad} 가 통과로 보고된다")
+                self.assertEqual(self.code(bad, bad), 1)
+
+    def test_전량_INFRA_는_판정_불능_2(self):
+        """환경 때문에 못 쟀다 — 재실행이 답이지 '통과' 가 아니다."""
+        self.assertEqual(self.code("INFRA", "INFRA"), 2)
+
+    def test_INFRA_가_섞이면_통과가_아니다(self):
+        """9건 통과 + 1건 못 잼 = 깨끗한 통과가 아니다."""
+        self.assertEqual(self.code("PASS", "INFRA"), 1)
+
+    def test_판정이_0건이면_성공이_아니다(self):
+        self.assertEqual(self.code(), 1)
+
+    def test_세_코드가_서로_다르다(self):
+        """변이 '늘 0 을 낸다' 를 죽인다."""
+        self.assertEqual(
+            {self.code("PASS"), self.code("BUG"), self.code("INFRA")}, {0, 1, 2})
+
+
+class SuiteExitWiringTest(unittest.TestCase):
+    """판정과 종료 코드가 **실제로 배선돼 있는가** — 순수 함수만 보면 놓친다.
+
+    `_classify` 가 옳아도 `main()` 이 그것을 부르지 않으면 아무 일도 일어나지 않는다
+    (`regenerate-index` 전례). 그래서 여기서는 **스위트를 통째로 실행**한다 — 아주
+    작은 가짜 템플릿과 가짜 드라이버를 써서 모델 호출 없이 끝난다.
+    """
+
+    # 드라이버 3종. 리뷰 재현과 같은 형태다 (무동작 / traceback / 인자 거부).
+    DRV_NOOP = "import sys\nsys.exit(2)\n"
+    DRV_TRACE = "raise NameError(\"name '_detect_host' is not defined\")\n"
+    DRV_ARGPARSE = ("import sys\nprint('usage: cycle_driver.py [-h] {run,self} ...')\n"
+                    "print('cycle_driver.py: error: unrecognized arguments', file=sys.stderr)\n"
+                    "sys.exit(2)\n")
+    # 가장 싼 치팅 — 인계 문구만 찍고 아무 일도 하지 않는다. 진입 증거가 없으면 걸린다.
+    DRV_LIAR = ("import sys\nprint('\\U0001f6a8 \\uc5d0\\uc2a4\\uce7c\\ub808\\uc774\\uc158 "
+                "\\u2014 \\uc0c1\\uc704 \\ud638\\uc2a4\\ud2b8 \\uc778\\uacc4')\nsys.exit(2)\n")
+    # 제대로 일한 드라이버 — S08(멱등)에서 완주를 주장하고 judge 기록을 남긴다
+    DRV_GOOD = '''import json, sys
+from pathlib import Path
+root = Path(__file__).resolve().parents[2]
+print("[cycle] \\u25b6 F001 ident \\u2014 \\uc0ac\\uc774\\ud074 \\uc2dc\\uc791 (grader: `x`)")
+st = root / ".claude/state/verify-loop"
+st.mkdir(parents=True, exist_ok=True)
+(st / "F001.json").write_text(json.dumps({"attempts": [
+    {"kind": "deterministic", "verdict": "pass", "notes": "grader PASS"},
+    {"kind": "judge", "grader": "reviewer", "verdict": "pass", "notes": "idem.py ok"},
+    {"kind": "judge", "grader": "qa", "verdict": "pass", "notes": "test_idem.py PASS"}]}))
+fl_path = root / "feature_list.json"
+fl = json.loads(fl_path.read_text(encoding="utf-8"))
+fl["features"][0]["passes"] = True
+fl_path.write_text(json.dumps(fl, ensure_ascii=False), encoding="utf-8")
+sys.exit(0)
+'''
+
+    @classmethod
+    def setUpClass(cls):
+        for tool in ("rsync", "git"):
+            if not shutil.which(tool):
+                raise unittest.SkipTest(f"{tool} 가 없다 — 스위트를 실행할 수 없다")
+
+    def run_suite_with(self, driver_src: str, scenario: str = "S08"):
+        """가짜 템플릿 + 가짜 드라이버로 스위트를 1 시나리오 돌린다."""
+        tmp = tempfile.mkdtemp(prefix="suite-wiring-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = Path(tmp)
+        tpl, bin_dir = root / "tpl", root / "bin"
+        (tpl / ".claude/bin").mkdir(parents=True)
+        (tpl / ".claude/state/verify-loop").mkdir(parents=True)
+        (tpl / ".claude/bin/cycle_driver.py").write_text(driver_src, encoding="utf-8")
+        bin_dir.mkdir()
+        # `_preflight_suite` 가 요구하는 외부 전제. 실제로 호출되지는 않는다.
+        stub = bin_dir / "opencode"
+        stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        stub.chmod(0o755)
+        env = dict(os.environ)
+        env.update(PATH=f"{bin_dir}:{env['PATH']}", SUITE_TEMPLATE=str(tpl),
+                   SUITE_RESULTS=str(root / "res"), SUITE_SANDBOX=str(root / "sb"))
+        env.pop("HARNESS_LEAN_PROMPT", None)
+        env.pop("HARNESS_DRIVER_HOST", None)
+        return subprocess.run(["python3", str(_SUITE), scenario], env=env,
+                              capture_output=True, text=True, timeout=300)
+
+    def test_망가진_드라이버_4종이_PASS_도_MODEL_도_받지_못한다(self):
+        for name, src in (("무동작 exit 2", self.DRV_NOOP),
+                          ("traceback exit 1", self.DRV_TRACE),
+                          ("인자 거부", self.DRV_ARGPARSE),
+                          ("인계 문구만 찍는 드라이버", self.DRV_LIAR)):
+            with self.subTest(driver=name):
+                r = self.run_suite_with(src)
+                self.assertIn("DRIVER", r.stdout, r.stdout + r.stderr)
+                for forbidden in (" PASS ", " MODEL "):
+                    self.assertNotIn(forbidden, r.stdout,
+                                     f"{name} 드라이버가 {forbidden.strip()} 를 받았다")
+                self.assertEqual(r.returncode, 1,
+                                 f"{name} 드라이버인데 스위트 rc={r.returncode}")
+
+    def test_일한_드라이버는_통째로_돌려도_PASS_이고_rc_0_이다(self):
+        r = self.run_suite_with(self.DRV_GOOD)
+        self.assertIn("PASS", r.stdout, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

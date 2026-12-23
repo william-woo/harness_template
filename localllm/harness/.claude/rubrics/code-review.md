@@ -80,8 +80,14 @@
   가 본다 — fixture 의 `setUp` 을 격리 루트에서 돌려 지어진 배치를 실트리와 대조한다.
 
   **증거의 형태**: fixture 가 짓는 경로와 실트리 경로를 **나란히** 보인다. 실트리에 없는
-  배치를 의도적으로 짓는다면 `_INTENTIONAL` 에 사유와 함께 선언한다 (`FrozenActiveLayoutTest`
-  가 그 예 — `_CO_FROZEN` 은 복귀 절차에서만 도달한다).
+  배치를 의도적으로 짓는다면 그 **테스트 클래스에** `INTENTIONAL_LAYOUT = {배치: 사유}` 를
+  선언한다 (중앙 목록을 두지 않는다 — 선언이 짓는 코드 옆에 있어야 fixture 를 고칠 때
+  눈에 들어온다. 근거는 `tests/test_fixture_grounding.py` 의 `_DECL_ATTR` 주석).
+
+  **지금 선언은 0건이다** — 세는 명령은 `grep -rn "INTENTIONAL_LAYOUT" tests/` 이고,
+  선언 자리를 뺀 결과가 비어 있으면 0건이다. 전 판이 예로 들던 `FrozenActiveLayoutTest` ·
+  `_CO_FROZEN` 은 **동결 가드와 함께 은퇴했다** (F048 / ADR-029). 예시가 없다고 기제가
+  없는 것은 아니다.
 
 **증거**: 게이트 검사기의 판정을 건드렸으면 `python3 tests/mutation_guard.py --base <리뷰 base>`
 의 출력 그대로 — 변이 id → 죽인 테스트 이름. 그 바깥이면 같은 모양으로, **돌린 명령 +

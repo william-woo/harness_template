@@ -13,7 +13,7 @@ JSON·마크다운 분석으로 검사한다.
   report                 — 캐시된 마지막 실행 결과 표시
 
 검사기:
-  LINT-FL     feature_list 정합성 (status×passes, 의존성 무결성)
+  LINT-FL     feature_list 정합성 (status 어휘, status×passes, 의존성 무결성)
   LINT-STALE  stale in-progress (>30일)
   LINT-AC     acceptance_criteria 누락·모호
   LINT-ADR    ADR ↔ feature 연결성
@@ -67,6 +67,50 @@ CONCERN = "CONCERN"
 INFO = "INFO"
 PASS = "PASS"
 
+# ---------------------------------------------------------------------------
+# 원장 `status` 어휘 — **정의 지점은 여기 하나다** (F051)
+#
+# 전엔 `check_fl` 안에 `status_order` 가 **선언만** 돼 있고 한 번도 쓰이지 않았다
+# (실측 2026-12-23: 선언 1건, 사용 0건). 그래서 `status` 에 아무 문자열이나 넣어도
+# 통과했고, 오타 하나가 판정을 **조용히 껐다** — 사본 원장에서 `"review"` 를
+# `"reviw"` 로 적으니 ① `passes=false & status!=done` 이라 `passes×status 정합성 OK`
+# 가 찍히고 ② 의존성 순서 CONCERN 은 `("in-progress","review","qa","done")` 튜플에
+# 없어 건너뛰어, CONCERN 15 → 14 로 **줄었는데 exit 0** 이었다. 게이트가 꺼지는데
+# 원장은 초록이다 — "모름을 괜찮음으로 읽는다" 의 열한 번째 형태.
+#
+# 통로를 열어 둔 것은 어휘가 **여러 곳에 리터럴로** 적혀 있었다는 사실이다
+# (`status_order` · passes×status 의 `"done"` 2곳 · 순서 CONCERN 튜플 ·
+# `check_stale` 의 `"in-progress"` · `check_adr` 의 `"done"`). 정의를 하나로 모으고
+# **어휘 검사도 한 곳에서만** 한다 — 집행 지점이 둘이면 한쪽만 고쳐지고 그때부터
+# 둘은 갈린다 (`parallel.py` 가 경로 판정을 `path_under` 하나로 모은 것과 같은 처방,
+# F046 / ADR-027).
+# ---------------------------------------------------------------------------
+
+_STATUS_TODO = "todo"
+_STATUS_IN_PROGRESS = "in-progress"
+_STATUS_DONE = "done"
+_STATUS_RETIRED = "retired"
+
+#: 작업이 **열려 진행 중**인 구간 — `todo` 를 떠났고 아직 끝나지 않았다.
+_STATUS_OPEN = (_STATUS_IN_PROGRESS, "review", "qa")
+#: 아직 `passes=true` 에 닿지 않았고 **앞으로 닿을 수 있는** 구간 — 선행이 충족돼야 연다.
+_STATUS_PENDING = (_STATUS_TODO,) + _STATUS_OPEN
+#: 착수했거나 끝난 구간 — "선행이 아직 미완료" 가 문제가 되는 곳.
+_STATUS_STARTED = _STATUS_OPEN + (_STATUS_DONE,)
+#: **전체 어휘. 여기 없는 값은 BLOCK 이다.**
+_STATUS_VOCAB = _STATUS_PENDING + (_STATUS_DONE, _STATUS_RETIRED)
+
+# `retired` 의 뜻 — **더 추진하지 않는다** (F051. 계기는 F048/ADR-029 가 변형 트리를
+# 지워 F028·F030 의 인수 검증 대상이 워킹트리에서 사라진 것).
+#
+#   1. `passes` 는 반드시 false 다. `retired` 는 `done` 이 아니므로 아래
+#      "passes=true 인데 status != done" BLOCK 이 **그대로** 잡는다 — 같은 사실에
+#      판정을 둘 만들지 않는다 (둘이면 한쪽만 고쳐지고 갈린다).
+#   2. 진행 중이 아니므로 의존성 순서 CONCERN 의 대상이 **아니다** — `_STATUS_STARTED`
+#      에 없다. `parallel.py` 의 `_RUNNABLE_STATUS` 에도 없어 자동으로 배차되지 않는다.
+#   3. **남이 은퇴한 것에 의존하면** 그 선행은 영영 `passes=true` 가 되지 않는다.
+#      그래서 `check_fl` 이 BLOCK 한다 — 고른 이유는 그 판정 자리에 적어 둔다.
+
 # 모호 키워드 패턴 (LINT-AC)
 _VAGUE_PATTERNS = re.compile(
     r"\b(잘\s*동작|적절히|일반적으로|충분히|문제없이|정상적으로|대략|적당히|보통"
@@ -98,10 +142,17 @@ def check_fl() -> list:
     feature_list.json 의 정합성을 검사한다.
 
     검사 항목:
+    - status 어휘: `_STATUS_VOCAB` 에 없는 값은 BLOCK (F051 — 오타가 판정을 끄는 통로였다)
+    - passes 타입: true/false 가 아니면 BLOCK (문자열 `"true"` 도 값이 아니다)
     - passes/status 조합 BLOCK: passes=true & status!=done, 또는 status=done & passes=false
     - 의존성 참조 무결성: dependencies 에 존재하지 않는 ID 포함 시 BLOCK
-    - 의존성 순서 CONCERN: 의존 feature 가 아직 passes=false 인데 본인이 in-progress 이상
+    - 은퇴한 선행 BLOCK: 아직 열려 있는 feature 가 `retired` 를 의존 (영영 충족되지 않는다)
+    - 의존성 순서 CONCERN: 의존 feature 가 아직 passes=true 가 아닌데 본인이 in-progress 이상
     - INFO: priority 또는 estimated_sessions 누락
+
+    **읽지 못한 원장은 "문제 없음" 이 아니다** — 파싱 실패·구조 불일치는 BLOCK 이다.
+    전엔 INFO 로 내려 `--strict` 가 통과했고, 그것은 이 검사기가 고발하는 결함과
+    같은 모양이다 (모름을 괜찮음으로 읽는다).
 
     Returns:
         list[dict]: 검사 결과 목록 (각 dict는 id/label/target/message 키 보유)
@@ -117,8 +168,14 @@ def check_fl() -> list:
         with open(_FEATURE_LIST, encoding="utf-8") as f:
             features = json.load(f)
 
-        all_ids = {feat.get("id") for feat in features if "id" in feat}
-        status_order = ["todo", "in-progress", "review", "qa", "done"]
+        if not isinstance(features, list):
+            results.append(_issue(
+                checker, BLOCK, "feature_list.json",
+                f"최상위가 배열이 아니다 ({type(features).__name__}) — 원장을 읽을 수 없다"))
+            return results
+
+        by_id = {feat.get("id"): feat for feat in features if "id" in feat}
+        all_ids = set(by_id)
 
         for feat in features:
             fid = feat.get("id", "UNKNOWN")
@@ -130,25 +187,41 @@ def check_fl() -> list:
                 if field not in feat:
                     results.append(_issue(checker, BLOCK, fid, f"필수 필드 누락: {field}"))
 
-            if passes is None or status is None:
-                continue
-
-            # passes × status 정합성
-            if passes is True and status != "done":
+            # ── 값 자체가 어휘 안에 있는가 ────────────────────────────────
+            # **어휘 검사는 이 한 줄뿐이다** (F051 AC1). 아래 판정들은 전부 이
+            # 결과에 기대고, 어휘 밖 값으로는 **아무 판정도 흉내 내지 않는다** —
+            # 전 판은 흉내 대신 침묵해서 오타가 PASS 를 받았다.
+            status_ok = status in _STATUS_VOCAB
+            passes_ok = isinstance(passes, bool)
+            if not status_ok:
                 results.append(_issue(
                     checker, BLOCK, fid,
-                    f"passes=true 인데 status={status!r} (done 이어야 함)"
+                    f"status={status!r} 는 어휘에 없다 "
+                    f"(허용: {', '.join(_STATUS_VOCAB)}) — 오타 하나로 아래 판정이 통째로 꺼진다"
                 ))
-            elif passes is False and status == "done":
+            if not passes_ok:
                 results.append(_issue(
                     checker, BLOCK, fid,
-                    f"status=done 인데 passes=false (passes=true 이어야 함)"
+                    f"passes={passes!r} 는 true/false 가 아니다"
                 ))
-            else:
-                # 정상 케이스도 명시적 PASS
-                results.append(_issue(checker, PASS, fid, "passes×status 정합성 OK"))
 
-            # 의존성 무결성
+            # passes × status 정합성 — 둘 다 어휘 안일 때만 **판정이 성립한다**.
+            if status_ok and passes_ok:
+                if passes is True and status != _STATUS_DONE:
+                    results.append(_issue(
+                        checker, BLOCK, fid,
+                        f"passes=true 인데 status={status!r} (done 이어야 함)"
+                    ))
+                elif passes is False and status == _STATUS_DONE:
+                    results.append(_issue(
+                        checker, BLOCK, fid,
+                        f"status=done 인데 passes=false (passes=true 이어야 함)"
+                    ))
+                else:
+                    # 정상 케이스도 명시적 PASS
+                    results.append(_issue(checker, PASS, fid, "passes×status 정합성 OK"))
+
+            # 의존성 무결성 — 본인 status 와 무관하게 참조부터 본다.
             deps = feat.get("dependencies", [])
             for dep_id in deps:
                 if dep_id not in all_ids:
@@ -157,11 +230,44 @@ def check_fl() -> list:
                         f"dependencies에 존재하지 않는 ID 참조: {dep_id}"
                     ))
 
-            # 의존성 순서 CONCERN
-            if status in ("in-progress", "review", "qa", "done"):
+            # ── 선행의 상태 ───────────────────────────────────────────────
+            # 본인 status 를 읽을 수 없으면(어휘 밖) 여기서 추측하지 않는다 —
+            # 위에서 이미 BLOCK 이 나갔으므로 조용히 통과하는 길은 없다.
+            if status_ok:
                 for dep_id in deps:
-                    dep_feat = next((d for d in features if d.get("id") == dep_id), None)
-                    if dep_feat and not dep_feat.get("passes", True):
+                    dep_feat = by_id.get(dep_id)
+                    if dep_feat is None:
+                        continue        # 위에서 BLOCK — 같은 사실을 두 번 적지 않는다
+                    if dep_feat.get("status") == _STATUS_RETIRED:
+                        # **은퇴한 선행은 영영 passes=true 가 되지 않는다.**
+                        #
+                        # 왜 BLOCK 인가 (F051 AC3 — 고른 이유):
+                        #   · 침묵은 이 Feature 가 고발하는 결함 그 자체다. 충족될 수
+                        #     없는 선언이 "괜찮음" 으로 읽힌다.
+                        #   · 아래 순서 CONCERN 을 재사용하면 **문구가 거짓**이 된다 —
+                        #     "아직 passes=false" 는 곧 된다는 뜻으로 읽히고, CONCERN 은
+                        #     아무것도 멈추지 않아 포기된 전제 위에서 작업이 계속된다.
+                        #     그리고 영영 안 빠지므로 **상시 CONCERN** 이 된다.
+                        #   · BLOCK 은 선언이 실제로 생겼을 때만 울리고, 사람의 출구가
+                        #     둘(의존을 끊는다 / 은퇴를 되돌린다) 다 원장 한 줄이며,
+                        #     택하면 다시 울리지 않는다. 상시 막는 게이트가 아니다.
+                        if status in _STATUS_PENDING:
+                            results.append(_issue(
+                                checker, BLOCK, fid,
+                                f"선행 {dep_id} 가 retired — 영영 passes=true 가 되지 않는다. "
+                                f"의존을 끊든 {dep_id} 의 은퇴를 되돌리든 사람이 정한다"
+                            ))
+                        else:
+                            # 본인이 done/retired 면 선행은 **은퇴 전에** 소용을 다했다.
+                            # 끝난 이력을 고치라고 막는 것은 상시 소음이므로 기록만 남긴다.
+                            results.append(_issue(
+                                checker, INFO, fid,
+                                f"선행 {dep_id} 가 retired — 본인은 이미 {status!r} 라 기록으로 둔다"
+                            ))
+                    elif (status in _STATUS_STARTED
+                          and dep_feat.get("passes") is not True):
+                        # `.get("passes", True)` 였다. 선행에 `passes` 가 없거나 bool 이
+                        # 아니면 **충족으로 읽어** 조용히 넘어갔다 — 같은 결함 부류라 닫는다.
                         results.append(_issue(
                             checker, CONCERN, fid,
                             f"의존 feature {dep_id}가 아직 passes=false 인데 status={status!r}"
@@ -174,7 +280,8 @@ def check_fl() -> list:
                 results.append(_issue(checker, INFO, fid, "estimated_sessions 필드 미설정"))
 
     except Exception as exc:  # noqa: BLE001
-        results.append(_issue(checker, INFO, "feature_list.json", f"검사 중 오류 — {exc}"))
+        results.append(_issue(checker, BLOCK, "feature_list.json",
+                              f"원장을 읽지 못했다 — {type(exc).__name__}: {exc}"))
 
     return results
 
@@ -229,7 +336,7 @@ def check_stale() -> list:
         with open(_FEATURE_LIST, encoding="utf-8") as f:
             features = json.load(f)
 
-        in_progress = [f for f in features if f.get("status") == "in-progress"]
+        in_progress = [f for f in features if f.get("status") == _STATUS_IN_PROGRESS]
 
         if not in_progress:
             results.append(_issue(checker, INFO, "feature_list.json", "in-progress feature 없음 — 검사 대상 0건"))
@@ -483,7 +590,7 @@ def check_adr() -> list:
             adr_reported = set()
             for fid in valid_refs:
                 feat = feature_by_id.get(fid)
-                if feat and adr_status == "proposed" and feat.get("status") == "done":
+                if feat and adr_status == "proposed" and feat.get("status") == _STATUS_DONE:
                     results.append(_issue(
                         checker, INFO, adr_name,
                         f"ADR status=proposed이지만 관련 feature {fid}는 done — ADR 상태 갱신 고려"
@@ -547,6 +654,16 @@ def _learn_text(entry: dict) -> str:
     return entry.get("insight") or entry.get("body") or entry.get("summary") or ""
 
 
+#: 문장 경계 — 문장부호는 **공백이나 글 끝이 뒤따를 때만** 경계다.
+#: 전 판의 `[.!?\n]+` 는 `verify_loop.py` 의 점에서도 잘랐다. 그러면 `verify_loop`
+#: 가 극성 키워드와 **다른 절**로 떨어져 나가 그 모순이 영영 보고되지 않는다
+#: (실측 2026-12-23: `verify_loop.py 는 직접 호출 금지` ↔ `verify_loop.py 를 직접
+#: 사용한다` 를 구판은 잡고 이 분할기의 전 판은 놓쳤다. 말뭉치의 `.!?` 중 **약 1/4**
+#: 이 토큰 내부였다 — 수는 적지 않는다, 말뭉치가 늘면 낡는다).
+#: 절 단위 극성은 지키되, 식별자는 쪼개지 않는다.
+_CLAUSE_SPLIT_RE = re.compile(r"(?:[.!?]+(?=\s|$)|\n)+")
+
+
 def _clause_sentiments(text: str) -> list:
     """문장 단위로 극성을 판정한다. **글 전체가 아니라 절에 붙인다.**
 
@@ -563,7 +680,7 @@ def _clause_sentiments(text: str) -> list:
         list[(sentiment, topics)]: sentiment 는 `"neg"` 또는 `"pos"`.
     """
     out = []
-    for clause in re.split(r"[.!?\n]+", text.lower()):
+    for clause in _CLAUSE_SPLIT_RE.split(text.lower()):
         clause = clause.strip()
         if not clause:
             continue
@@ -708,58 +825,73 @@ def check_learn() -> list:
 
         text_by_key = {_learn_key(e): _learn_text(e) for e in entries}
 
-        # 모순: 동일 topic에 neg와 pos 모두 등장
+        # 모순: 동일 topic에 neg와 pos 모두 등장.
+        #
+        # **주제별 교차 쌍을 전수 순회한다.** 전 판은 `negs[0]`/`poss[0]` 하나만 봤고,
+        # 그 한 쌍이 해소되면 같은 주제의 나머지 모순이 전부 함께 사라졌다 —
+        # 해소 경로가 생기면서 '한 쌍의 면죄부' 가 **주제 전체의 면죄부**가 된 것이다.
+        # (실측 2026-12-23: 2 neg + 1 pos 말뭉치에서 한 쌍만 해소하면 `PASS 미해소
+        #  모순 없음`. 실제 말뭉치에서도 교차 쌍의 1/3 이 사람이 본 적 없이 PASS
+        #  뒤에 있었다.) 아래 `detail` 이 **본 쌍의 수**를 출력한다.
+        #
+        # 순회 순서를 `sorted` 로 고정하는 이유: topic 은 set 에서 꺼내 꽂은 dict 키라
+        # 삽입 순서가 해시에 따라 달라지고, 전 판의 `list(exclusive_neg)` 도 set 순서였다.
+        # 같은 입력이 실행마다 다른 쌍을 보고하면 그 판정은 재현되지 않는다.
         contradiction_reported = set()
         resolved_count = 0
-        for topic, sentiments in topic_sentiments.items():
-            negs = sentiments["neg"]
-            poss = sentiments["pos"]
-            if not negs or not poss:
+        for topic in sorted(topic_sentiments):
+            sentiments = topic_sentiments[topic]
+            neg_set = set(sentiments["neg"])
+            pos_set = set(sentiments["pos"])
+            if not neg_set or not pos_set:
                 continue
-            # neg와 pos가 다른 entry에서 나온 경우만 모순으로 간주
-            neg_set = set(negs)
-            pos_set = set(poss)
             if neg_set & pos_set:
-                # 같은 entry에서 둘 다 나온 경우 — 문맥적 부정일 수 있음 (스킵)
-                # 하지만 다른 entry에도 있으면 보고
-                exclusive_neg = neg_set - pos_set
-                exclusive_pos = pos_set - neg_set
-                if not exclusive_neg or not exclusive_pos:
+                # 한 글이 같은 주제를 양쪽으로 말한 경우 — 문맥적 부정일 수 있어
+                # 그 글은 양쪽에서 뺀다. 남은 글끼리만 교차시킨다.
+                neg_set, pos_set = neg_set - pos_set, pos_set - neg_set
+                if not neg_set or not pos_set:
                     continue
-                negs = list(exclusive_neg)
-                poss = list(exclusive_pos)
 
-            pair_key = tuple(sorted([negs[0], poss[0]]))
-            if pair_key in contradiction_reported:
-                continue
-            contradiction_reported.add(pair_key)
+            for neg_key in sorted(neg_set):
+                for pos_key in sorted(pos_set):
+                    pair_key = tuple(sorted([neg_key, pos_key]))
+                    if pair_key in contradiction_reported:
+                        continue
+                    contradiction_reported.add(pair_key)
 
-            ack = resolutions.get(frozenset(pair_key)) if resolution_digest else None
-            if ack:
-                current = resolution_digest([(k, text_by_key.get(k, "")) for k in pair_key])
-                if current == ack["digest"]:
-                    resolved_count += 1
+                    ack = (resolutions.get(frozenset(pair_key))
+                           if resolution_digest else None)
+                    if ack:
+                        current = resolution_digest(
+                            [(k, text_by_key.get(k, "")) for k in pair_key])
+                        if current == ack["digest"]:
+                            resolved_count += 1
+                            results.append(_issue(
+                                checker, INFO, f"learnings:topic={topic}",
+                                f"모순 해소됨 ({pair_key[0]!r} ↔ {pair_key[1]!r}) — "
+                                f"{ack['reason']}"
+                            ))
+                            continue
+                        results.append(_issue(
+                            checker, CONCERN, f"learnings:topic={topic}",
+                            f"해소 기록이 **만료**됐다 ({pair_key[0]!r} ↔ {pair_key[1]!r}) — "
+                            f"두 학습 중 하나의 본문이 바뀌었다. 다시 판단하고 기록한다."
+                        ))
+                        continue
+
                     results.append(_issue(
-                        checker, INFO, f"learnings:topic={topic}",
-                        f"모순 해소됨 ({pair_key[0]!r} ↔ {pair_key[1]!r}) — {ack['reason']}"
+                        checker, CONCERN,
+                        f"learnings:topic={topic}",
+                        f"모순 가능성 — 부정: {neg_key!r}, 긍정: {pos_key!r} "
+                        f"(동일 주제 {topic!r}). "
+                        f"모순이 아니면: learn_recall.py resolve {neg_key!r} "
+                        f"{pos_key!r} --reason '…'"
                     ))
-                    continue
-                results.append(_issue(
-                    checker, CONCERN, f"learnings:topic={topic}",
-                    f"해소 기록이 **만료**됐다 ({pair_key[0]!r} ↔ {pair_key[1]!r}) — "
-                    f"두 학습 중 하나의 본문이 바뀌었다. 다시 판단하고 기록한다."
-                ))
-                continue
-
-            results.append(_issue(
-                checker, CONCERN,
-                f"learnings:topic={topic}",
-                f"모순 가능성 — 부정: {negs[0]!r}, 긍정: {poss[0]!r} (동일 주제 {topic!r}). "
-                f"모순이 아니면: learn_recall.py resolve {negs[0]!r} {poss[0]!r} --reason '…'"
-            ))
 
         concern_count = sum(1 for r in results if r["label"] == CONCERN)
-        detail = (f"{len(entries)}건 검사"
+        # 교차 쌍 전수를 적는다 — '몇 쌍을 봤는가' 가 출력에 없으면 주제당 한 쌍만
+        # 보던 전 판과 전수 순회가 생김새로 구별되지 않는다.
+        detail = (f"{len(entries)}건 검사, 교차쌍 {len(contradiction_reported)}건"
                   + (f", 해소 {resolved_count}건" if resolved_count else ""))
         if concern_count == 0:
             results.append(_issue(checker, PASS, "learnings.jsonl",
@@ -2566,7 +2698,7 @@ def check_content_overlay() -> list:
     return results
 
 
-#: 동결 매니페스트 — 경로 → {sha256, reason}. ADR-015 결정 6.
+#: 문서가 인용해도 되는 비-코드 심볼 (환경변수·외부 규약 — 우리 코드에 없는 것이 정상).
 _DOC_SYMBOL_ALLOW = frozenset({
     # 환경변수 — 코드의 심볼이 아니라 바깥 세계의 이름이다
     "CLAUDE_PROJECT_DIR", "HARNESS_AGENT_TYPE", "PYTHONPYCACHEPREFIX",

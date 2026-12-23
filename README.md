@@ -6,23 +6,53 @@
 변형은 **누적식(cumulative overlay)** 으로 설계됐습니다 — 뒤로 갈수록 앞 변형에
 오버레이를 하나씩 더합니다. 필요한 기능 수준만큼만 가져가세요.
 
+> ## ⚠️ 2026-12-21 — **디렉토리가 있는 변형은 셋뿐입니다** (F048 / ADR-029)
+>
+> `claude.loope` · `claude.vela.v0.1` · `localllm` 만 이 디렉토리에 **실재**합니다.
+> 나머지는 **삭제됐고(`🗑`), git 이력이 보관소입니다.** 아래 계보·표에 이름을 남기는
+> 이유는 ADR·측정 문서가 그 이름으로 참조하기 때문입니다 — 개명·삭제하면 참조가
+> 전부 깨집니다. **디렉토리는 없어도 이름은 삽니다.**
+>
+> 이 문서의 목록을 믿지 말고 **직접 세세요** (`harness/` 를 가진 디렉토리만이 변형입니다):
+>
+> ```bash
+> ls -d */harness | cut -d/ -f1          # 이 디렉토리 안에서
+> ```
+>
+> `composite/` · `planning-harness*/` 는 변형이 아니라 **별개 것**이고(아래 절 참조),
+> `deprecated/` 가 보이면 그것은 git 에서 지워진 뒤 남은 **gitignored 잔재**입니다
+> (삭제는 사용자 승인 사항 — ADR-029 결정 5). 둘 다 이 목록에 잡히지 않습니다.
+>
+> 되살리려면 — **중첩 리포**에 이력이 있습니다 (메인 리포에서 찾으면 빈 출력입니다):
+>
+> ```bash
+> git -C src/harness_template log --reverse --diff-filter=D --format='%h %s' -- 'deprecated/<이름>/*'
+> git -C src/harness_template checkout <맨 위(= 가장 오래된) 커밋>^ -- deprecated/<이름>
+> ```
+>
+> 되살린 변형은 **낡아 있습니다** — 돌지 않는 사본은 낡는다는 것이 폐지의 근거였습니다
+> (ADR-029 결정 1). 특히 `openai/` 는 Codex 기제 자체가 바뀌어(`prompts/` → 스킬)
+> 구조부터 손봐야 합니다.
+
 ```
-claude (baseline, 동결)
-  └─ claude.gstack (표준 — 승인 프롬프트 유지)
-       └─ +auto (자율 모드)
-            └─ +design (디자인 시스템)
-                 └─ +wiki (지식 그래프, 외부 의존성 허용)
-                      └─ +orch (이종 에이전트 오케스트레이션, d-1)
-                           └─ claude.hermes (영속기억·자가진화)
-                                └─ claude.productmgr (PM 주도 통합 SDLC)
-                                     ├─ claude.productnw (분산 멀티팀 컨소시엄, d-3)
-                                     └─ claude.loope ★ (검증 루프 — 메인과 1:1, SSOT)
-                                          ├─ claude.vela.v0.1 🚀 (배포 단위 + Atlassian 연동)
-                                          ├─ claude.aif (항목형 판정 — RLAIF/CAI 규율)
-                                          └─ localllm (OpenCode + 로컬 LLM, d-2)
-                                               ├─ localllm.aif (d-2 + 항목형 판정)
-                                               └─ localllm.nem (d-2 + nemotron — 모델 축)
-openai (.codex) — codex 호스트 정적 변형 (별도 계보)
+🗑 claude (baseline — 삭제됨)
+  └─ 🗑 claude.gstack (표준 — 승인 프롬프트 유지 — 삭제됨)
+       └─ 🗑 +auto (자율 모드 — 삭제됨)
+            └─ 🗑 +design (디자인 시스템 — 삭제됨)
+                 └─ 🗑 +wiki (지식 그래프, 외부 의존성 허용 — 삭제됨)
+                      └─ 🗑 +orch (이종 에이전트 오케스트레이션, d-1 — 삭제됨)
+                           └─ 🗑 claude.hermes (영속기억·자가진화 — 삭제됨)
+                                └─ 🗑 claude.productmgr (PM 주도 통합 SDLC — 삭제됨)
+                                     ├─ 🗑 claude.productnw (분산 멀티팀 컨소시엄, d-3 — 삭제됨)
+                                     └─ ✅ claude.loope ★ (검증 루프 — 메인과 1:1, SSOT)
+                                          ├─ ✅ claude.vela.v0.1 🚀 (배포 단위 + Atlassian 연동)
+                                          ├─ 🗑 claude.aif (항목형 판정 — RLAIF/CAI 규율 — 삭제됨)
+                                          └─ ✅ localllm (OpenCode + 로컬 LLM, d-2)
+                                               ├─ 🗑 localllm.aif (d-2 + 항목형 판정 — 삭제됨)
+                                               └─ 🗑 localllm.nem (d-2 + nemotron — 모델 축 — 삭제됨)
+🗑 openai (.codex) — codex 호스트 정적 변형 (별도 계보 — 삭제됨)
+
+✅ = 이 디렉토리에 있음 (가져갈 수 있음)   🗑 = 삭제됨, git 이력에만 있음
 ```
 
 > **★ SSOT 는 `claude.loope` 입니다** (F021 / ADR-015). 메인 하네스
@@ -35,7 +65,7 @@ openai (.codex) — codex 호스트 정적 변형 (별도 계보)
 |---|---|---|
 | **기능 축** | 오버레이 누적 | baseline → gstack → auto → … → loope |
 | **호스트 축** | 하네스를 구동하는 프로그램 | `localllm` (Claude Code → OpenCode + Ollama) |
-| **모델 축** | 모델만 교체 (오버레이 동일) | `localllm.nem` (qwen2.5 → nemotron) |
+| **모델 축** | 모델만 교체 (오버레이 동일) | 🗑 `localllm.nem` (qwen2.5 → nemotron) — **삭제됨**, 계보 설명용 |
 | **배포 축** | 릴리스 스냅샷 — 다운스트림에 건네는 단위 | `claude.vela.v0.1` |
 
 ---
@@ -138,41 +168,66 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 
 ## 빠른 선택 가이드
 
+**고를 수 있는 것은 셋입니다.** 나머지 줄은 "그 기능이 어느 이름으로 불렸나" 를 찾기
+위한 계보이고, 그 디렉토리는 없습니다.
+
 | 이런 상황이면 | 추천 변형 |
 |---|---|
-| 하네스가 처음 / 최소 구성으로 시작 | `claude.gstack` |
-| bash 승인 프롬프트 없이 자율 진행시키고 싶다 | `claude.gstack.auto` |
-| UI 작업이 있어 디자인 토큰·감사가 필요하다 | `claude.gstack.auto.design` |
-| 프로젝트 지식을 그래프(Obsidian/wikilink)로 관리하고 싶다 | `claude.gstack.auto.design.wiki` |
-| 리서치+디자인+코딩을 한 흐름으로 지휘하고 싶다 | `claude.gstack.auto.design.wiki.orch` |
-| 세션 기억 검색 + 스킬 자동생성/self-improve 가 필요하다 | `claude.hermes` |
-| 제품 기획부터 배포까지 PM 주도로 통합 진행 | `claude.productmgr` |
-| 여러 팀이 한 제품을 분담해 만든다 (팀 간 메시지 계약) | `claude.productnw` (d-3) |
-| **전 기능 + 검증 루프를 명시·유계로 쓰고 싶다 (권장 기본)** | **`claude.loope`** ★ |
+| **하네스가 처음 / 그냥 쓰고 싶다 (권장 기본)** | **`claude.loope`** ★ — 전 기능 + 검증 루프 |
 | **팀이 Jira·Confluence 로 일한다 — 배포 단위로 받고 싶다** | **`claude.vela.v0.1`** 🚀 |
-| 판정(reviewer/qa)의 재현성이 낮아 채점을 정밀화하고 싶다 | `claude.aif` |
-| 로컬 LLM(OpenCode+Ollama)으로 비용 0·오프라인 추론 | `localllm` (d-2) |
-| 로컬 LLM + 항목형 판정을 **수치로 A/B** 하고 싶다 | `localllm.aif` |
-| 로컬 LLM 을 nemotron 계열로 돌려 보고 싶다 | `localllm.nem` |
-| OpenAI Codex 호스트에서 쓴다 | `openai/.codex` (stub) |
-| Phase 0 원본 스냅샷이 필요하다 (참고용) | `claude` (baseline, 동결) |
+| **로컬 LLM(OpenCode+Ollama)으로 비용 0·오프라인 추론** | **`localllm`** (d-2) |
 
-> **외부 의존성 0** 이 필요하면 `wiki` 이전 변형까지(`claude` ~ `auto.design`)를 쓰세요.
-> `wiki` 이후 변형은 외부 도구(Obsidian/qmd/Marp, OpenCode/Ollama)를 **선택적으로** 허용합니다.
+> **"최소 구성" 선택지는 이제 없습니다.** 예전엔 `claude.gstack` 이 그 자리였지만
+> 삭제됐고, 남은 셋은 전부 전 기능 계보입니다. 쓰지 않는 커맨드는 **부르지 않으면
+> 비용이 0** 입니다 (전부 옵셔널 — 호출하지 않으면 하네스 동작에 영향 없음).
+> 정말 가벼운 원형이 필요하면 git 이력에서 꺼내되, **낡았다는 것을 알고** 쓰세요.
+
+<details><summary>계보 — 삭제된 변형이 무엇을 하던 것이었나 (🗑 전부 디렉토리 없음)</summary>
+
+| 그때 이런 상황이면 | 변형 (삭제됨 — git 이력) | 지금은 |
+|---|---|---|
+| 하네스가 처음 / 최소 구성 | 🗑 `claude.gstack` | `claude.loope` |
+| bash 승인 프롬프트 없이 자율 진행 | 🗑 `claude.gstack.auto` | `claude.loope` (자율 포함) |
+| UI 디자인 토큰·감사 | 🗑 `claude.gstack.auto.design` | `claude.loope` (디자인 포함) |
+| 지식 그래프(Obsidian/wikilink) | 🗑 `claude.gstack.auto.design.wiki` | `claude.loope` (wiki 포함) |
+| 리서치+디자인+코딩 지휘 | 🗑 `claude.gstack.auto.design.wiki.orch` | `claude.loope` (orch 포함) |
+| 세션 기억 검색 + 스킬 자동생성 | 🗑 `claude.hermes` | `claude.loope` (hermes 포함) |
+| 제품 기획→배포 PM 주도 | 🗑 `claude.productmgr` | `claude.loope` (pm 포함) |
+| 여러 팀이 한 제품을 분담 (d-3) | 🗑 `claude.productnw` | 없음 — 이력에서 꺼내야 합니다 |
+| 판정 재현성 정밀화 (항목형) | 🗑 `claude.aif` / 🗑 `localllm.aif` | 없음 — 이력에서 |
+| nemotron 계열 평가 (모델 축) | 🗑 `localllm.nem` | 없음 — 이력에서 |
+| OpenAI Codex 호스트 (개발) | 🗑 `openai/.codex` | 기제가 낡음 — 아래 ⓒ 절 참조 |
+| Phase 0 원본 스냅샷 | 🗑 `claude` (baseline) | 이력에서 (동결 계약은 은퇴) |
+
+</details>
+
+> **외부 의존성 0 선택지도 함께 사라졌습니다.** 0 이던 변형(`claude` ~ `auto.design`)은
+> 전부 삭제됐고, 남은 셋은 **전부 "선택적 허용"** 입니다 — 다만 핵심 기능은 stdlib 이고
+> 외부 도구(Obsidian/qmd/Marp, OpenCode/Ollama)는 *향상*만 합니다. 설치하지 않아도
+> 동작합니다(graceful degrade).
 
 ---
 
 ## 변형별 상세
 
-### ⓐ `claude/` — baseline (동결)
+> **🗑 표시가 붙은 절은 계보 기록입니다** — 그 디렉토리는 이 리포에 없습니다 (F048 / ADR-029).
+> 서술은 삭제 시점의 사실 그대로 남겨 둡니다. 이력에서 꺼내면 그 모양이 나옵니다.
+
+### 🗑 ⓐ `claude/` — baseline (**삭제됨**)
+- **상태**: **삭제됨** (2026-12-21, F048 / ADR-029). git 이력에만 있습니다.
 - **무엇**: Phase 0 (F001 시작 전) 스냅샷. 하네스의 최소 원형.
 - **포함**: 기본 에이전트(planner/architect/developer/reviewer/qa), 기본 커맨드, 기본 훅, 코딩/git 규칙.
-- **정책**: **수정 금지(동결)**. 신규 phase 산출물은 반영하지 않음. 단 Karpathy 4원칙 같은
-  phase-agnostic 보편 디시플린만 예외적으로 동기화.
-- **언제**: 하네스가 어떻게 시작했는지 참고하거나, 가장 가벼운 베이스가 필요할 때.
+- **정책**: ~~수정 금지(동결)~~ → **동결 계약은 은퇴했습니다.** 대상이 삭제되어 `LINT-FREEZE`
+  (해시 매니페스트)가 지킬 것이 없어졌고, **대상 없는 가드는 상시 BLOCK 이 되고 상시 BLOCK 은
+  꺼집니다.** 매니페스트의 53/53 경로가 전부 이 트리를 가리켰습니다. Karpathy 4원칙의
+  baseline 동기화 계약도 대상과 함께 사라졌습니다 — 활성 3변형의 정합은 `LINT-SSOT`·`LINT-CO`
+  가 그대로 봅니다. 되살린다면 매니페스트·검사기도 함께 되돌립니다 (**해시는 안 바뀌므로
+  매니페스트는 그대로 맞습니다**).
+- **언제**: 하네스가 어떻게 시작했는지 참고할 때. 가벼운 베이스 용도로는 **권하지 않습니다** —
+  Phase 0 스냅샷이라 이후 전 phase 의 수정이 들어 있지 않습니다.
 - **외부 의존성**: 0
 
-### ⓑ `claude.gstack/` — 표준 (승인 프롬프트 유지)
+### 🗑 ⓑ `claude.gstack/` — 표준 (승인 프롬프트 유지) — **삭제됨**
 - **무엇**: 기능 산출물의 정합 사본에서 **autonomous 오버레이만 제외**한 표준 버전.
 - **포함**: Safety Guards/Learn/Context(F001), Autoplan·Ship·Retro(F002~4), Brain(F005),
   멀티호스트(F006), Design-Review(F007), QA-Browser(F008), Lint(F009), Backup-Sync(F010) 등 —
@@ -182,7 +237,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: 표준적이고 안전한(매 단계 확인) 하네스를 원할 때.
 - **외부 의존성**: 0
 
-### ⓑ′ `claude.gstack.auto/` — 자율 모드 (+auto)
+### 🗑 ⓑ′ `claude.gstack.auto/` — 자율 모드 (+auto) — **삭제됨**
 - **추가 오버레이**: **Autonomous Mode**.
   - 규칙 #1: 작업 디렉토리 내부는 **승인 없이 자율 진행** (`Bash(*)`/`Edit(*)`/`Write(*)`).
   - 규칙 #2: 모호하면 **Gatekeeper 에이전트**가 PROCEED/CONSULT/ESCALATE 판정.
@@ -193,7 +248,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: 신뢰된 작업 디렉토리에서 반복 승인 프롬프트 없이 빠르게 진행하고 싶을 때.
 - **외부 의존성**: 0
 
-### ⓑ″ `claude.gstack.auto.design/` — 디자인 시스템 (+design)
+### 🗑 ⓑ″ `claude.gstack.auto.design/` — 디자인 시스템 (+design) — **삭제됨**
 - **추가 오버레이**: **디자인 시스템** (F011).
   - `designer.md` 에이전트, `design_pick.py` (4 브랜드: Apple/Claude/Spotify/Tesla),
     `/project:design-pick` 커맨드, `docs/design-references/`.
@@ -201,7 +256,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: UI 컴포넌트/페이지를 만들고 브랜드 디자인 토큰을 선택·일관성 관리해야 할 때.
 - **외부 의존성**: 0
 
-### ⓑ‴ `claude.gstack.auto.design.wiki/` — LLM 지식 그래프 (+wiki)
+### 🗑 ⓑ‴ `claude.gstack.auto.design.wiki/` — LLM 지식 그래프 (+wiki) — **삭제됨**
 - **추가 오버레이**: **Wiki 지식 그래프** (F012, F014 멱등성 수정 포함).
   - `wiki.py`(ingest/query/lint/graph), `wiki-setup.sh`, `/project:wiki` 커맨드, `wiki/` vault.
   - 산출물(ADR/feature/외부자료)을 `.md` + `[[wikilink]]` 노드로 관리, mermaid/DOT 그래프 출력.
@@ -209,7 +264,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
   외부 도구 없으면 stdlib(grep 검색 등)으로 동작.
 - **언제**: 프로젝트 지식을 그래프로 누적·시각화하고 cross-reference 를 관리하고 싶을 때.
 
-### ⓑ⁗ `claude.gstack.auto.design.wiki.orch/` — 이종 에이전트 오케스트레이션 (+orch, d-1)
+### 🗑 ⓑ⁗ `claude.gstack.auto.design.wiki.orch/` — 이종 에이전트 오케스트레이션 (+orch, d-1) — **삭제됨**
 - **추가 오버레이**: **오케스트레이션** (F013, ADR-008).
   - `researcher.md` 에이전트, `/project:orchestrate` 커맨드, `.claude/state/orch/` 핸드오프,
     `docs/orch-examples/`.
@@ -221,7 +276,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **plan-full 과 관계**: plan-full=설계 체인(Feature+ADR 생성), orchestrate=실행 라우팅. 보완 관계.
 - **외부 의존성**: 허용 (wiki 상속). orch 자체는 stdlib only.
 
-### ⓑ⁵ `claude.hermes/` — 영속 기억 + 자가 진화 (Hermes Agent 패턴 이식)
+### 🗑 ⓑ⁵ `claude.hermes/` — 영속 기억 + 자가 진화 (Hermes Agent 패턴 이식) — **삭제됨**
 - **무엇**: orch 변형 복사본 + **hermes 오버레이** (F016, ADR-010). NousResearch/hermes-agent
   ("the agent that grows with you") 의 3가지를 SDLC 하네스에 이식.
 - **추가 오버레이**:
@@ -235,7 +290,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: "예전에 어떻게 했더라" 과거 세션 회상 / 반복 절차를 재사용 스킬로 승격·관리.
 - **외부 의존성**: wiki 상속분(Obsidian/qmd/Marp) 허용, hermes 기능 자체는 0.
 
-### ⓑ⁶ `claude.productmgr/` — Product Manager 주도 통합 SDLC
+### 🗑 ⓑ⁶ `claude.productmgr/` — Product Manager 주도 통합 SDLC — **삭제됨**
 - **무엇**: hermes 변형 복사 + **pm 오버레이** (F018, ADR-011). PM 이 사용자와 협력해 제품을
   기획부터 배포까지 한 흐름으로 조율하는 통합 에이전트.
 - **추가 오버레이**:
@@ -248,7 +303,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: 아이디어→출시를 한 흐름으로, 제품 관점(사용자·가치·성공지표)이 중요한 신규 기능.
 - **외부 의존성**: hermes 상속분 허용, pm 오버레이는 stdlib/문서뿐.
 
-### ⓑ⁷ `claude.productnw/` — 분산 멀티팀 컨소시엄 (d-3)
+### 🗑 ⓑ⁷ `claude.productnw/` — 분산 멀티팀 컨소시엄 (d-3) — **삭제됨**
 - **무엇**: productmgr 변형 복사 + **nw(컨소시엄) 오버레이** (F019, ADR-012). 여러 팀이 각자
   멀티 에이전트 하네스를 두고 **팀 간 메시지 계약**으로 통신하며 통합 제품을 만드는 분산 구성.
 - **추가 오버레이**:
@@ -261,7 +316,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: 단계별로 다른 팀이 담당하는 멀티팀 product-cycle. 한 팀 내부 통합 흐름이면 `productmgr`.
 - **외부 의존성**: productmgr 상속분 허용, nw 오버레이는 stdlib/문서뿐.
 
-### ⓑ⁸ `claude.loope/` ★ — 검증 루프 (Loop 2 + Loop 4) · **메인과 1:1 SSOT**
+### ✅ ⓑ⁸ `claude.loope/` ★ — 검증 루프 (Loop 2 + Loop 4) · **메인과 1:1 SSOT**
 - **무엇**: productmgr 변형 복사 + **loop 오버레이** (F020, ADR-014). LangChain 의
   "loop engineering"(the art of stacking loops)에서 **Loop 2(검증 루프)** 와
   **Loop 4(hill-climbing)** 의 *규율만* 하네스에 이식했습니다.
@@ -284,7 +339,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: **전 스택을 쓰면서 검증을 명시·유계로 돌리고 싶을 때 — 사실상 권장 기본값**입니다.
 - **외부 의존성**: productmgr 상속분 허용, loop 오버레이는 stdlib/문서뿐.
 
-### ⓑ⁹ `claude.vela.v0.1/` 🚀 — 배포 단위 + Atlassian 연동
+### ✅ ⓑ⁹ `claude.vela.v0.1/` 🚀 — 배포 단위 + Atlassian 연동
 - **무엇**: `claude.loope` 1:1 복사 + **Atlassian 오버레이** (F032, ADR-023).
   **배포 단위**로 건네는 릴리스 스냅샷입니다.
 - **이름 규약**: 앞으로 배포 단위 변형은 **`claude.vela.v<major>.<minor>`** 로 명명합니다.
@@ -314,7 +369,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
   하고 하네스는 정상 동작). 사용자별 인증이라 다운스트림은 각자 연결해야 합니다.
   `localllm` 계열(OpenCode 호스트)에는 이 커넥터가 없습니다.
 
-### ⓑ¹⁰ `claude.aif/` — 항목형 판정 (RLAIF/CAI 규율)
+### 🗑 ⓑ¹⁰ `claude.aif/` — 항목형 판정 (RLAIF/CAI 규율) — **삭제됨**
 - **무엇**: loope 1:1 복사 + **aif 오버레이** (F028, ADR-020). RLAIF·Constitutional AI·
   Rubrics-as-Rewards 문헌의 **판정 설계 규율**을 judge 에 이식했습니다.
 - **왜**: 측정 09 의 결론이 **"판정 분산이 개선 신호를 덮는다"** 였습니다 — 같은 취지의 정책이
@@ -333,7 +388,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
   판정 호출이 N배로 늘어나므로 그 외에는 산문형 rubric + verify-loop 로 충분합니다.
 - **외부 의존성**: loope 상속분 허용, aif 오버레이는 stdlib/문서뿐.
 
-### ⓑ¹¹ `localllm/` — OpenCode + 로컬 LLM (호스트 축, d-2)
+### ✅ ⓑ¹¹ `localllm/` — OpenCode + 로컬 LLM (호스트 축, d-2)
 - **무엇**: **loope 계보** 복사 + **d-2 오버레이** (F015 신설 → F023 승격, ADR-009/017).
   Claude Code 가 아니라 **OpenCode(오픈소스 agent framework) + 로컬 LLM(Ollama)** 으로
   하네스를 구동합니다. **호스트 축**의 변형입니다.
@@ -358,7 +413,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **언제**: API 비용 0 · 오프라인 내부망 추론이 목적일 때.
 - **외부 의존성**: 허용 (OpenCode/Ollama) — 어댑터·헬퍼 자체는 stdlib only.
 
-### ⓑ¹² `localllm.aif/` — d-2 + 항목형 판정
+### 🗑 ⓑ¹² `localllm.aif/` — d-2 + 항목형 판정 — **삭제됨**
 - **무엇**: `localllm` 1:1 복사 + aif 오버레이 (F028).
 - **왜 별도 변형인가**: **수치 A/B 가 가능한 유일한 aif 변형**입니다. 무인 스위트(적합도 함수)와
   `cycle_driver`(무인 드라이버)를 함께 갖췄고, 로컬 GPU라 실험당 추가 과금이 0 입니다.
@@ -371,7 +426,7 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
   **판정 품질 향상이 곧 완주율 상승은 아닙니다.**
 - **외부 의존성**: localllm 상속분 + OpenCode/Ollama.
 
-### ⓑ¹³ `localllm.nem/` — d-2 + nemotron (모델 축)
+### 🗑 ⓑ¹³ `localllm.nem/` — d-2 + nemotron (모델 축) — **삭제됨**
 - **무엇**: `localllm` 1:1 복사 + **모델 축만 교체** (F030, ADR-021).
   오버레이 추가가 없는 **형제 변형**입니다 — 전 9 역할이 `nemotron-3-nano:30b` 단일.
 - **왜 부모를 갈아끼우지 않는가**: 부모 `localllm` 은 qwen2.5 기준으로 **불변 유지**합니다.
@@ -390,49 +445,65 @@ Claude Code 는 `$CLAUDE_PROJECT_DIR/.claude/`, Codex 는 현재 디렉토리에
 - **검증 범위 (정직하게)**: 도구 호출 성립·코드 품질·격리 단일과제(5/5)는 확인됐습니다.
   **사이클 완주율은 부모 대비 우위가 확인되지 않았고**, 판정 기록 누락과 빈 응답이 미해결입니다.
   호출당 150~220초로 부모(30~77초)보다 느려 **시나리오 예산을 모델 속도에 비례해 산정**해야
-  합니다(`SUITE_DRIVER_TIMEOUT`). 자세한 수치는 `docs/poc/measurements/11-host-comparison.md`.
+  합니다. 자세한 수치는 `docs/poc/measurements/11-host-comparison.md`.
+- ⚠️ **`SUITE_DRIVER_TIMEOUT` 은 이 삭제된 변형의 기제입니다 — 따라 하지 마세요.**
+  활성 변형(`localllm`)의 `tests/suite/run_suite.py` 는 `DRIVER_TIMEOUT = 1500` **고정**이고
+  그 환경변수를 읽지 않습니다. 예산을 바꾸려면 그 상수를 직접 고치거나, 이력에서 nem 판
+  `run_suite.py` 를 꺼내 환경변수 경로를 되살려야 합니다. 조건 A(4500s) 재측정 수치의
+  출처와 한계는 측정 11 결과 14 의 각주 `note-14-conditionA` 에 적혀 있습니다.
 - **언제**: nemotron 계열을 평가할 때. **성능 우위를 근거로 채택하지는 마세요** — 미검증입니다.
 - **외부 의존성**: localllm 상속분 + OpenCode/Ollama.
 
-### ⓒ `openai/` — Codex 호스트 (stub, 별도 계보)
-- **무엇**: OpenAI Codex 호스트용 `.codex/` 구조의 **정적 산출물**.
-- **정책**: F006 세션 2에서 수동 생성. 직접 손대지 말 것 — codex 어댑터가 실구현되는 후속 phase에서
-  `render-skills` 로 자동 재생성 가능해짐. 현재 codex 는 **stub 어댑터**.
-- **언제**: Codex 호스트에서의 하네스 형태를 참고할 때.
+### 🗑 ⓒ `openai/` — Codex 호스트 (stub, 별도 계보) — **삭제됨**
+- **상태**: **삭제됨** (2026-12-21, F048 / ADR-029). 동결 계약도 함께 은퇴했습니다.
+- **무엇**: OpenAI Codex 호스트용 `.codex/` 구조의 **정적 산출물**. F006 세션 2에서 수동 생성,
+  codex 는 **stub 어댑터**였습니다.
+- **⚠️ 되살리기 전에**: 이 변형은 **기제 수준에서 낡았습니다** (2026-12-14 실측).
+  Codex 의 리포 레벨 기제는 `.codex/prompts/` 가 아니라 **`.agents/skills/<name>/SKILL.md`**
+  입니다 — `prompts/` 는 폐기됐고 전역 홈에만 살아 리포로 공유되지 않습니다. 꺼내 쓰려면
+  `roles/`+`prompts/` 를 스킬로 옮기는 것이 먼저입니다. **돌지 않는 사본은 낡는다** 는 이
+  사실이 보관 디렉토리 자체를 폐지한 근거입니다 (ADR-029 결정 1).
+- **지금 Codex 를 쓰려면**: *기획* 쪽은 살아 있습니다 — `planning-harness-openai/` 를 쓰세요.
+  개발까지 Codex 로 하려면 이력에서 꺼내 위 이관부터 해야 합니다.
 - **외부 의존성**: 0
 
 ---
 
 ## 외부 의존성 정책 요약
 
-| 변형 | 외부 의존성 | 허용 카탈로그 |
-|---|:-:|---|
-| `claude` (baseline) | 0 | — |
-| `claude.gstack` | 0 | — |
-| `claude.gstack.auto` | 0 | — |
-| `claude.gstack.auto.design` | 0 | — |
-| `claude.gstack.auto.design.wiki` | **허용** | Obsidian / qmd / Marp |
-| `claude.gstack.auto.design.wiki.orch` | **허용**(wiki 상속) | Obsidian / qmd / Marp |
-| `claude.hermes` | **허용**(wiki 상속) | Obsidian/qmd/Marp (hermes 기능은 stdlib) |
-| `claude.productmgr` | **허용**(hermes 상속) | Obsidian/qmd/Marp (pm 오버레이는 stdlib/문서) |
-| `claude.productnw` | **허용**(productmgr 상속) | Obsidian/qmd/Marp (nw 오버레이는 stdlib/문서) |
-| **`claude.loope`** ★ | **허용**(productmgr 상속) | Obsidian/qmd/Marp (loop 오버레이는 stdlib/문서) |
-| **`claude.vela.v0.1`** 🚀 | **허용**(loope 상속) | 위 + **Atlassian 공식 MCP 커넥터** (선택적 — 미연결 시 안내만) |
-| `claude.aif` | **허용**(loope 상속) | Obsidian/qmd/Marp (aif 오버레이는 stdlib/문서) |
-| `localllm` | **허용**(loope 상속 + 호스트) | 위 + OpenCode / Ollama |
-| `localllm.aif` | **허용**(localllm 상속) | 위 + OpenCode / Ollama |
-| `localllm.nem` | **허용**(localllm 상속) | 위 + OpenCode / Ollama |
-| `openai/.codex` | 0 | — |
+| 변형 | 상태 | 외부 의존성 | 허용 카탈로그 |
+|---|:-:|:-:|---|
+| **`claude.loope`** ★ | ✅ | **허용**(productmgr 상속) | Obsidian/qmd/Marp (loop 오버레이는 stdlib/문서) |
+| **`claude.vela.v0.1`** 🚀 | ✅ | **허용**(loope 상속) | 위 + **Atlassian 공식 MCP 커넥터** (선택적 — 미연결 시 안내만) |
+| `localllm` | ✅ | **허용**(loope 상속 + 호스트) | 위 + OpenCode / Ollama |
+| `claude` (baseline) | 🗑 | 0 | — |
+| `claude.gstack` | 🗑 | 0 | — |
+| `claude.gstack.auto` | 🗑 | 0 | — |
+| `claude.gstack.auto.design` | 🗑 | 0 | — |
+| `claude.gstack.auto.design.wiki` | 🗑 | **허용** | Obsidian / qmd / Marp |
+| `claude.gstack.auto.design.wiki.orch` | 🗑 | **허용**(wiki 상속) | Obsidian / qmd / Marp |
+| `claude.hermes` | 🗑 | **허용**(wiki 상속) | Obsidian/qmd/Marp (hermes 기능은 stdlib) |
+| `claude.productmgr` | 🗑 | **허용**(hermes 상속) | Obsidian/qmd/Marp (pm 오버레이는 stdlib/문서) |
+| `claude.productnw` | 🗑 | **허용**(productmgr 상속) | Obsidian/qmd/Marp (nw 오버레이는 stdlib/문서) |
+| `claude.aif` | 🗑 | **허용**(loope 상속) | Obsidian/qmd/Marp (aif 오버레이는 stdlib/문서) |
+| `localllm.aif` | 🗑 | **허용**(localllm 상속) | 위 + OpenCode / Ollama |
+| `localllm.nem` | 🗑 | **허용**(localllm 상속) | 위 + OpenCode / Ollama |
+| `openai/.codex` | 🗑 | 0 | — |
 
+> ✅ = 디렉토리 있음 · 🗑 = 삭제됨(git 이력). 🗑 행의 계약은 **그 변형을 되살리기 전에는
+> 아무것도 강제하지 않습니다** — `LINT-MR` 이 "디렉토리 부재" 로 건너뜁니다.
+>
 > 핵심 기능은 모두 **stdlib(bash + Python 표준)** 으로 동작하며, 외부 도구는 *향상*만 합니다(graceful degrade).
-> `wiki` 이전 변형은 이 예외를 상속하지 않습니다 (`lint.py check --only=LINT-MR` 이 격리 강제).
+> 의존성 0 이던 변형은 전부 삭제됐으므로 **지금 가져갈 수 있는 셋은 모두 "선택적 허용"** 입니다.
 
 ---
 
 ## 미러·정합성
 
-- 변형 간 오버레이 격리는 `python3 .claude/bin/lint.py check --only=LINT-MR` 로 자동 가드됩니다
-  (**MR-1~15**). 신규 변형은 이 목록에 등재해야 하며, 등재 누락은 BLOCK 으로 잡힙니다.
+- 변형 간 오버레이 격리는 `python3 .claude/bin/lint.py check --only=LINT-MR` 로 자동 가드됩니다.
+  신규 변형은 이 목록에 등재해야 하며, 등재 누락은 BLOCK 으로 잡힙니다.
+  **규칙 개수는 적지 않습니다** — 세려면 `grep -c "MR-[0-9]*:" .claude/bin/lint.py`.
+  (적어 둔 번호가 여러 번 낡았습니다.)
 - **미러 방향**: 메인(`harness_update_agent/.claude/`) → **`claude.loope`(1:1)** → 하위 변형은
   오버레이 규칙대로 제외 미러 (F021 / ADR-015).
 - **미러링 주의 (실제로 겪은 회귀)**: `CLAUDE.md` 를 **통째로 복사하지 마세요**.

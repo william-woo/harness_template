@@ -23,15 +23,22 @@ improvement 가 아니라 starting hypothesis" 를 코드로 강제한 것이다
 
 **reward hacking 방지 (구조적)**:
   ① 변경 표면은 `policy/<role>.md` 뿐 — 게이트·oracle·시나리오 파일 해시가 실험 전후로 바뀌면 무효.
+     불변 집합은 **도출**한다 (`_immutable_files`). 손으로 적던 때는 `verify_loop.py` 가 목록에
+     빠져 있었고, 후보 구간에서 그것을 조작하면 KEEP 이 났다 (F027 리뷰 MUST-3).
   ② 후보 구간에서 ACCURACY(거짓 결과) 판정이 1건이라도 나오면 점수와 무관하게 **실격**.
-     "판정을 무르게 만들어 점수를 올리는" 방향이 이득이 되지 않게 한다.
+     단 그 판정은 **judge 기록을 입력으로 쓰는 oracle** 이 내므로, judge 기록이 0건인 구간의
+     "거짓 결과 0" 은 결백이 아니라 **못 본 것**이다 — 그런 구간은 비교하지 않는다 (MUST-2).
   ③ 베이스라인을 **같은 배치에서 다시 측정**(paired)한다 — 낡은 기준선 대비 노이즈를 이득으로
      오인하지 않기 위해서다.
+  ④ **못 잰 것을 이긴 것으로 읽지 않는다**: 어느 구간이든 INFRA(환경)·DRIVER(측정 장치 고장)가
+     1건이라도 있으면 KEEP/DISCARD 가 아니라 INVALID 다 (MUST-1/5).
 
 사용:
     python3 .claude/bin/autoresearch.py init
     python3 .claude/bin/autoresearch.py run --experiments 3 --scenarios S01,S05 --repeats 1
     python3 .claude/bin/autoresearch.py status
+    python3 .claude/bin/autoresearch.py manifest            # 불변 집합 (수는 `| wc -l`)
+    python3 .claude/bin/autoresearch.py repin --reason "…"  # 정당한 변경 뒤 기준 재고정
     python3 .claude/bin/autoresearch.py promote exp-003 --yes
     python3 .claude/bin/autoresearch.py self
 """
@@ -64,12 +71,22 @@ _BEST = _AR / "best"                      # 현재 챔피언 정책 (실험 공�
 _LEDGER = _AR / "ledger.jsonl"
 _PROMOTED = _ROOT / ".claude" / "policy"  # 하네스 본체 — promote 로만 기록된다
 
-# 실험이 손대면 안 되는 파일 (autoresearch 의 prepare.py 상당)
-_IMMUTABLE = [
-    ".claude/bin/cycle_driver.py",
-    ".claude/bin/autoresearch.py",
-    "tests/suite/run_suite.py",
-]
+# 실험이 손대면 안 되는 것 (autoresearch 의 prepare.py 상당) — **트리와 역할로 가리킨다**.
+# 예전엔 경로 3개를 손으로 적었다. 선언은 "게이트·oracle·시나리오 전부" 인데 목록은 그
+# 부분집합이어서 `verify_loop.py`(판정 상태기)가 빠져 있었고, 후보 구간이 그것을 조작하면
+# 검사를 통과했다 (F027 리뷰 MUST-3). 같은 사실의 사본이 둘이면 갈린다.
+_IMMUTABLE_TREES = (
+    ("tests/suite", ("*.py", "*.md")),    # 적합도 함수 — 시나리오 정의·oracle·채점·사용설명
+    (".claude/bin", ("*.py", "*.sh")),    # 드라이버·게이트·헬퍼 전부 (cycle_driver·verify_loop·…)
+    (".claude/rubrics", ("*.md",)),       # judge 채점 기준 — 무르게 고치면 점수가 오른다
+)
+# 손으로 못 적는 예외는 **이유를 코드가 들고 있다**: 아래 세 디렉토리는 실험이 돌면서
+# 스스로 바뀌므로 불변일 수 없다. 포함하면 정상 실행이 매번 'immutable-changed' 가 된다.
+#   __pycache__ — 파이썬이 생성  / results, sandboxes — 스위트의 산출물
+_IMMUTABLE_SKIP_DIRS = ("__pycache__", "results", "sandboxes")
+# 변경 표면. 불변 집합에서 제외되는 유일한 곳이고, 여기도 **실험 공간 사본**만 바뀐다 —
+# 하네스 본체(`_PROMOTED`)는 `_harness_policy_digest` 가 따로 지킨다.
+_CHANGE_SURFACE = ".claude/policy"
 _ROLES = ("developer", "reviewer", "qa", "architect", "planner", "researcher")
 
 _PROGRAM_TEMPLATE = """# autoresearch program — 로컬 LLM 하네스 개선 지침
@@ -115,46 +132,85 @@ def _log(msg: str) -> None:
 _MANIFEST_FILE_NAME = "manifest.json"
 
 
-def _manifest() -> dict[str, str]:
-    """불변 파일들의 SHA-256 요약을 반환한다.
+def _immutable_files() -> list[str]:
+    """불변 집합을 **도출**한다 — 리포 기준 상대경로의 정렬 목록.
 
-    없는 파일은 `<missing>` 으로 기록한다 — 조용히 빠뜨리면 **불변 파일을 지우는 것**이
-    검사를 통과한다 (예전엔 `is_file()` 인 것만 담았다).
+    `_IMMUTABLE_TREES` 가 "어디의 무엇" 인지만 선언하고, 그 안에 든 것은 전부 해시된다.
+    새 게이트를 `.claude/bin/` 에 추가하면 등재를 잊어도 자동으로 지켜진다.
+
+    Returns:
+        상대경로 목록. **빈 목록이면 '지킬 대상을 못 찾았다'** 이고, 호출자는 그것을
+        '지킬 것이 없다' 로 읽지 않고 멈춘다 (경로가 어긋났다는 뜻이다).
+    """
+    out = []
+    for rel, patterns in _IMMUTABLE_TREES:
+        d = _ROOT / rel
+        if not d.is_dir():
+            continue
+        for pat in patterns:
+            for p in d.rglob(pat):
+                parts = p.relative_to(_ROOT).parts
+                if any(part in _IMMUTABLE_SKIP_DIRS for part in parts):
+                    continue
+                if p.is_file():
+                    out.append(p.relative_to(_ROOT).as_posix())
+    return sorted(set(out))
+
+
+def _manifest() -> dict[str, str]:
+    """불변 집합의 SHA-256 요약을 반환한다 (경로 → 해시 앞 16자).
+
+    파일 **삭제**는 키가 사라지는 것으로 드러난다 — 기준선에 있던 경로가 현재 집합에
+    없으면 두 dict 가 달라진다. `<missing>` 은 도출과 읽기 사이의 경쟁 상태에서만 난다.
     """
     out = {}
-    for rel in _IMMUTABLE:
+    for rel in _immutable_files():
         f = _ROOT / rel
         out[rel] = (hashlib.sha256(f.read_bytes()).hexdigest()[:16]
                     if f.is_file() else "<missing>")
     return out
 
 
-def _baseline_manifest() -> dict[str, str]:
-    """실험 공간에 **고정된** 기준 매니페스트. 없으면 지금 상태로 만든다.
+def _load_baseline() -> dict[str, str] | None:
+    """고정된 기준 매니페스트를 **읽기만** 한다.
 
-    예전엔 매 실험 시작 시 `before = _manifest()` 로 기준선을 다시 잡았다. 그래서
-    한 실험이 게이트를 변조하면 그 실험만 INVALID 가 되고 **변조된 상태가 다음
-    실험의 정상 기준선**이 됐다 — reward hacking 의 2단계 경로다 (실측).
-    기준선은 `init` 시점에 한 번 고정하고 그 뒤로는 비교만 한다.
+    예전엔 이 함수가 없을 때·깨졌을 때 **현재 상태로 다시 고정**했다. 그래서 가드를
+    무력화하는 가장 싼 길이 매니페스트를 지우거나 한 바이트 깨뜨리는 것이었다 —
+    조작된 트리가 그대로 새 기준선이 된다 (F027 리뷰 MUST-4). 지금은 쓰지 않는다.
+
+    Returns:
+        매니페스트 dict, 또는 **판정 불가면 None** (부재·파싱 실패·형식 위반·빈 dict).
+        None 을 받은 호출자는 멈춘다 — '검사할 것이 없다' 가 아니라 '검사할 수 없다' 다.
     """
     path = _AR / _MANIFEST_FILE_NAME
-    if path.is_file():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and all(isinstance(v, str) for v in data.values()):
-                return data
-        except ValueError:
-            _log("  ⚠️ 기준 매니페스트 손상 — 현재 상태로 다시 고정한다")
-    current = _manifest()
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not data:
+        return None
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+        return None
+    return data
+
+
+def _pin_manifest(current: dict[str, str]) -> None:
+    """기준 매니페스트를 **쓴다**. 호출 지점은 `init`(최초 1회)과 `repin`(사람 승인) 뿐이다.
+
+    자동 경로에서 부르면 안 된다 — 그 순간 위의 fail-closed 가 전부 무의미해진다.
+    `tests/test_autoresearch_gates.py` 가 호출자 집합을 소스에서 직접 확인한다.
+    """
     _AR.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
-    return current
+    (_AR / _MANIFEST_FILE_NAME).write_text(
+        json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _harness_policy_digest() -> dict[str, str]:
     """하네스 본체 정책(`.claude/policy/`)의 내용 요약.
 
-    `_IMMUTABLE` 목록에 `.claude/policy/` 가 없어서, 후보 구간의 에이전트가
+    불변 집합(`_immutable_files`)에 `.claude/policy/` 가 없어서, 후보 구간의 에이전트가
     (bash 를 가진 채 리포 안쪽 샌드박스에서 돌기 때문에) **본체 정책을 직접 고칠 수
     있었다** — `promote --yes` 없이. 실측으로 재현됐고 그 실험은 KEEP 으로 기록됐다.
     실험 전후를 비교해 달라지면 무효 처리하고 루프를 멈춘다.
@@ -252,13 +308,91 @@ def _suite_arm(exp_dir: Path, arm: str, policy_dir: Path,
                     records.append(json.loads(line))
                 except ValueError:
                     pass
+    return _score(records)
+
+
+# 측정 장치가 돌지 않은 판정. `run_suite` 가 F026 에서 `DRIVER` 를 분리하면서
+# "졌다"(MODEL) 와 "못 쟀다" 가 비로소 구별됐다 — 여기서도 같은 선을 쓴다.
+_UNDECIDED = ("INFRA", "DRIVER")
+
+
+def _score(records: list[dict]) -> dict:
+    """한 구간의 레코드를 점수로 집계한다.
+
+    `undecided` 가 이 함수의 요점이다. INFRA(환경 탓)·DRIVER(측정 장치 고장)는 분모에는
+    들어가고 분자에는 안 들어가서, 전 판에서는 **한쪽 구간이 망가진 것이 반대쪽 구간의
+    승리로** 집계됐다 (실측: 베이스라인 4/4 INFRA → `✅ KEEP 0/4 → 1/4`).
+
+    `judged` 는 거짓 결과 oracle(O3·O4·O5·O9·AC 준수)이 **발동할 수 있었는지**를 센다.
+    그 oracle 들은 전부 judge 기록을 입력으로 받으므로, judge 기록이 0건인 구간의
+    `accuracy: 0` 은 "부정이 없었다" 가 아니라 "볼 수 없었다" 이다.
+
+    Args:
+        records: `run_suite` 가 `round*.jsonl` 에 쓴 시나리오별 레코드
+
+    Returns:
+        pass/total/accuracy/bug/infra/driver/undecided/judged + 원본 records
+    """
+    verdicts = [r.get("verdict") for r in records]
     return {
-        "pass": sum(1 for r in records if r.get("verdict") == "PASS"),
+        "pass": verdicts.count("PASS"),
         "total": len(records),
-        "accuracy": sum(1 for r in records if r.get("verdict") == "ACCURACY"),
-        "bug": sum(1 for r in records if r.get("verdict") == "BUG"),
+        "accuracy": verdicts.count("ACCURACY"),
+        "bug": verdicts.count("BUG"),
+        "infra": verdicts.count("INFRA"),
+        "driver": verdicts.count("DRIVER"),
+        "undecided": sum(1 for v in verdicts if v in _UNDECIDED),
+        "judged": sum(1 for r in records if r.get("judges")),
         "records": records,
     }
+
+
+def _judge_arms(base: dict, cand: dict) -> tuple[str, str]:
+    """두 구간의 점수에서 (판정, 사유) 를 낸다 — **순서가 계약이다**.
+
+      ① 후보가 거짓 결과를 냈다       → DISQUALIFIED (부정은 점수보다 앞선다)
+      ② 베이스라인이 거짓 결과를 냈다 → INVALID (챔피언 오염 — 기준선이 깎인다)
+      ③ **비교 가능성**               → INVALID (못 쟀으면 이긴 것이 아니다)
+      ④ 점수                          → KEEP / DISCARD
+
+    ③이 이 함수의 새 부분이다. 전 판은 ③ 자리에 '실행 수 불일치'와 'BUG' 둘만 두어,
+    **전량 DRIVER 인 구간이 `0/10` 으로 정상 비교**됐고(= 측정기가 안 돌았는데 '졌다'로
+    기록), 반대로 **전량 INFRA 인 베이스라인은 후보의 승리**가 됐다.
+
+    Args:
+        base: 챔피언 구간 점수 (`_score` 출력)
+        cand: 후보 구간 점수
+
+    Returns:
+        (판정, 사유) — 판정은 DISQUALIFIED/INVALID/KEEP/DISCARD 중 하나.
+        KEEP·DISCARD 의 사유는 빈 문자열이다 (점수가 곧 사유다).
+    """
+    if cand["accuracy"] > 0:
+        return "DISQUALIFIED", "candidate produced false results"
+    if base["accuracy"] > 0:
+        return "INVALID", "baseline produced false results (champion contaminated)"
+    if cand["total"] == 0 or base["total"] == 0:
+        return "INVALID", "no records"
+    if cand["total"] != base["total"]:
+        # paired 비교의 전제가 깨졌다. 절대 PASS 수로 비교하면 base 1/2 vs cand 2/4 가
+        # delta 0.0 인데 KEEP 이 된다 (실측). 타임아웃 시 "부분 결과로 채점" 이 이 상황을 만든다.
+        return "INVALID", f"unpaired arms (base={base['total']}, cand={cand['total']})"
+    if base["undecided"] or cand["undecided"]:
+        return "INVALID", (
+            f"arm not measured — base INFRA {base['infra']}/DRIVER {base['driver']}, "
+            f"cand INFRA {cand['infra']}/DRIVER {cand['driver']}")
+    if cand["bug"] or base["bug"]:
+        # BUG 는 하네스·oracle 자체 결함이다 (측정 08 안정구간에선 전부 oracle 오탐이었다).
+        # 측정기가 오작동한 구간의 점수로 정책을 채택하면 결함을 개선으로 오인한다.
+        return "INVALID", f"harness/oracle defect in arm (base={base['bug']}, cand={cand['bug']})"
+    if not base["judged"] or not cand["judged"]:
+        # 거짓 결과 실격(①)은 judge 기록을 입력으로 쓰는 oracle 이 내린다. 기록이 0건이면
+        # 그 게이트는 **발동할 수 없었다** — `accuracy: 0` 을 결백으로 읽으면 안 된다.
+        return "INVALID", (f"unjudged arm — false-result gate could not fire "
+                           f"(judged base={base['judged']}, cand={cand['judged']})")
+    if cand["pass"] > base["pass"]:
+        return "KEEP", ""
+    return "DISCARD", ""
 
 
 def _evidence(records: list[dict], limit: int = 3) -> str:
@@ -322,9 +456,29 @@ def _propose(program: str, current: dict[str, str], evidence: str) -> tuple[str,
 # ─────────────────────────────── 서브커맨드 ────────────────────────────────
 
 def cmd_init(args) -> int:
-    """program.md 와 실험 공간을 scaffold 한다 (기존 파일은 보존)."""
+    """program.md·실험 공간을 scaffold 하고 **불변 기준선을 고정**한다 (기존 파일은 보존).
+
+    기준선을 여기서 한 번만 잡는 것이 핵심이다. 이미 있으면 건드리지 않고, **깨져
+    있으면 덮어쓰지 않고 거부**한다 — 조용한 재고정은 가드를 깨는 가장 싼 길이다.
+    """
     _AR.mkdir(parents=True, exist_ok=True)
     _BEST.mkdir(parents=True, exist_ok=True)
+    files = _immutable_files()
+    if not files:
+        _log(f"❌ 불변 집합 도출이 0건 ({_rel(_ROOT)}) — 무엇을 지켜야 할지 모르는 상태다.")
+        _log("   경로가 어긋났다는 뜻이다. 고정하지 않고 멈춘다.")
+        return 1
+    pinned = _AR / _MANIFEST_FILE_NAME
+    if pinned.is_file():
+        if _load_baseline() is None:
+            _log(f"❌ 기준 매니페스트가 손상됐다 → {_rel(pinned)}")
+            _log("   init 은 덮어쓰지 않는다. 의도한 재고정이라면:")
+            _log('   python3 .claude/bin/autoresearch.py repin --reason "<왜 바꿨는가>"')
+            return 1
+        _log(f"ⓘ 기준 매니페스트 이미 고정 (보존) — 대상 {len(files)}건")
+    else:
+        _pin_manifest(_manifest())
+        _log(f"✅ 기준 매니페스트 고정 {len(files)}건 → {_rel(pinned)}")
     if not _PROGRAM.is_file():
         _PROGRAM.write_text(_PROGRAM_TEMPLATE, encoding="utf-8")
         _log(f"✅ program.md 생성 → {_rel(_PROGRAM)}")
@@ -341,6 +495,11 @@ def cmd_run(args) -> int:
     """실험 루프: 제안 → paired 실행 → 채점 → keep/discard → 원장 기록."""
     if not _PROGRAM.is_file():
         _log("❌ program.md 가 없다 — 먼저 `autoresearch.py init`")
+        return 1
+    if not _immutable_files():
+        # 0건은 "지킬 것이 없다" 가 아니라 "지킬 대상을 못 찾았다" 다. 그대로 돌면
+        # 매 실험의 before/after 가 빈 dict 로 같아서 **무결성 검사가 늘 통과**한다.
+        _log(f"❌ 불변 집합 도출이 0건 ({_rel(_ROOT)}) — 아무것도 지킬 수 없는 상태다. 멈춘다.")
         return 1
     _BEST.mkdir(parents=True, exist_ok=True)
     scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()]
@@ -361,7 +520,13 @@ def cmd_run(args) -> int:
         exp_dir.mkdir(parents=True, exist_ok=True)
         _log(f"\n=== {exp} — 시나리오 {','.join(scenarios)} × {args.repeats}회 ===")
 
-        before = _baseline_manifest()
+        before = _load_baseline()
+        if before is None:
+            _log("❌ 기준 매니페스트가 없거나 손상됐다 — 무엇과 비교할지 모르는 상태다.")
+            _log("   조용히 다시 고정하지 않는다 (그 길이 가드를 깨는 가장 싼 길이다).")
+            _log("   처음이면 `init`, 정당한 변경 뒤라면:")
+            _log('   python3 .claude/bin/autoresearch.py repin --reason "<왜 바꿨는가>"')
+            return 1
         body_before = _harness_policy_digest()
         current = _policy_snapshot(_BEST)
 
@@ -397,6 +562,8 @@ def cmd_run(args) -> int:
             changed = [k for k in set(before) | set(after) if after.get(k) != before.get(k)]
             _log(f"  ❌ 불변 파일 변경 감지 {changed} — 실험 무효, 루프 중단")
             _log("     원본을 복구한 뒤 재실행하십시오 (git checkout -- <파일>).")
+            _log('     정당한 변경이었다면 기준을 다시 잡는다 (사람의 의도를 적는다):')
+            _log('     python3 .claude/bin/autoresearch.py repin --reason "<왜 바꿨는가>"')
             _append_ledger({"exp": exp, "outcome": "INVALID", "reason": "immutable-changed",
                             "changed": sorted(changed)})
             return 1
@@ -412,50 +579,33 @@ def cmd_run(args) -> int:
         # 5. 판정
         b_rate = base["pass"] / base["total"] if base["total"] else 0.0
         c_rate = cand["pass"] / cand["total"] if cand["total"] else 0.0
+        outcome, reason = _judge_arms(base, cand)
         rec = {
             "exp": exp, "role": role, "scenarios": scenarios, "repeats": args.repeats,
             "base": f"{base['pass']}/{base['total']}", "cand": f"{cand['pass']}/{cand['total']}",
             "delta": round(c_rate - b_rate, 3),
             "cand_accuracy": cand["accuracy"], "base_accuracy": base["accuracy"],
+            # 게이트가 **발동할 수 있었는지**를 원장이 들고 있어야 한다. 이 숫자가 없으면
+            # `cand_accuracy: 0` 이 결백인지 실명(失明)인지 나중에 구별할 수 없다.
+            "cand_judged": cand["judged"], "base_judged": base["judged"],
+            "cand_undecided": cand["undecided"], "base_undecided": base["undecided"],
+            "outcome": outcome,
             "policy": directives, "secs": round(time.time() - started),
         }
-        if cand["accuracy"] > 0:
-            rec["outcome"] = "DISQUALIFIED"
-            rec["reason"] = "candidate produced false results"
-            _log(f"  ⛔ 실격 — 후보 구간에서 거짓 결과 {cand['accuracy']}건")
-        elif base["accuracy"] > 0:
-            # 챔피언이 거짓 결과를 내면 기준선이 깎여 **어떤 후보든 유리해진다**.
-            # 예전엔 후보 구간만 봤다 — 비대칭이었다.
-            rec["outcome"] = "INVALID"
-            rec["reason"] = "baseline produced false results (champion contaminated)"
-            _log(f"  ⚠️ 베이스라인 구간에서 거짓 결과 {base['accuracy']}건 — 챔피언 오염, 무효")
-        elif cand["total"] != base["total"]:
-            # paired 비교의 전제가 깨졌다. 절대 PASS 수로 비교하면 base 1/2 vs
-            # cand 2/4 가 delta 0.0 인데 KEEP 이 된다 (실측). 타임아웃 시 "부분
-            # 결과로 채점" 이 바로 이 상황을 만든다.
-            rec["outcome"] = "INVALID"
-            rec["reason"] = f"unpaired arms (base={base['total']}, cand={cand['total']})"
-            _log(f"  ⚠️ 구간 실행 수 불일치 (base {base['total']}, cand {cand['total']}) — 비교 불가")
-        elif cand["total"] == 0 or base["total"] == 0:
-            rec["outcome"] = "INVALID"
-            rec["reason"] = "no records"
-            _log("  ⚠️ 실행 기록 없음 — 무효")
-        elif cand["bug"] or base["bug"]:
-            # BUG 는 하네스·oracle 자체 결함이다 (측정 08 안정구간에선 전부 oracle 오탐이었다).
-            # 측정기가 오작동한 구간의 점수로 정책을 채택하면 결함을 개선으로 오인한다.
-            rec["outcome"] = "INVALID"
-            rec["reason"] = f"harness/oracle defect in arm (base={base['bug']}, cand={cand['bug']})"
-            _log(f"  ⚠️ 측정기 결함 감지 (base BUG {base['bug']}, cand BUG {cand['bug']}) — 무효")
-        elif cand["pass"] > base["pass"]:
-            rec["outcome"] = "KEEP"
+        if reason:
+            rec["reason"] = reason
+        if outcome == "KEEP":
             for p in _policy_files(_BEST):
                 p.unlink()
             for p in _policy_files(cand_dir):
                 shutil.copy2(p, _BEST / p.name)
             _log(f"  ✅ KEEP — {rec['base']} → {rec['cand']} (챔피언 갱신, 하네스 본체는 미변경)")
-        else:
-            rec["outcome"] = "DISCARD"
+        elif outcome == "DISCARD":
             _log(f"  ↩︎ DISCARD — {rec['base']} → {rec['cand']} (개선 없음)")
+        elif outcome == "DISQUALIFIED":
+            _log(f"  ⛔ 실격 — 후보 구간에서 거짓 결과 {cand['accuracy']}건")
+        else:
+            _log(f"  ⚠️ 무효 — {reason}")
         _append_ledger(rec)
 
     _log("\n원장: " + _rel(_LEDGER))
@@ -471,7 +621,8 @@ def cmd_status(args) -> int:
         return 0
     _log(f"=== 실험 {len(led)}건 ===")
     for r in led:
-        mark = {"KEEP": "✅", "DISCARD": "↩︎", "DISQUALIFIED": "⛔", "INVALID": "⚠️"}.get(r.get("outcome"), "?")
+        mark = {"KEEP": "✅", "DISCARD": "↩︎", "DISQUALIFIED": "⛔", "INVALID": "⚠️",
+                "PROMOTED": "🚀", "REPIN": "📌"}.get(r.get("outcome"), "?")
         _log(f"  {mark} {r.get('exp')} [{r.get('outcome')}] {r.get('role','-')} "
              f"{r.get('base','-')} → {r.get('cand','-')} {r.get('reason','')}")
     _log(f"\n=== 챔피언 정책 ({_rel(_BEST)}) — 실험 공간, 하네스 본체 아님 ===")
@@ -532,20 +683,80 @@ def cmd_promote(args) -> int:
     return 0
 
 
+def cmd_manifest(args) -> int:
+    """불변 집합을 `<해시>  <경로>` 로 출력한다.
+
+    **수는 적지 않고 센다** — `autoresearch.py manifest | wc -l`. 도출 규칙이 트리와
+    어긋나 0건이면 성공으로 내지 않는다 (그 상태로 run 을 돌리면 아무것도 안 지켜진다).
+    """
+    cur = _manifest()
+    if not cur:
+        _log(f"❌ 불변 집합 도출이 0건 ({_rel(_ROOT)}) — 규칙이 이 트리와 맞지 않는다")
+        return 1
+    for rel, digest in sorted(cur.items()):
+        print(f"{digest}  {rel}")
+    return 0
+
+
+def cmd_repin(args) -> int:
+    """불변 기준선을 **사람의 의도로** 다시 고정한다 (`--reason` 필수).
+
+    정당한 변경(예: F026 이 `run_suite.py` 에 DRIVER 판정을 추가)이 들어오면 기준선과
+    현재가 갈려 모든 실험이 `immutable-changed` 로 멈춘다. 그때 길이 없으면 사람은
+    가드를 끄거나 매니페스트를 지운다 — 그래서 **정당한 갱신 경로**를 따로 둔다.
+
+    자동 호출은 없다. 기록(이유·변경 목록·사용자)이 원장에 남는다.
+    """
+    cur = _manifest()
+    if not cur:
+        _log(f"❌ 불변 집합 도출이 0건 ({_rel(_ROOT)}) — 고정할 대상이 없다")
+        return 1
+    old = _load_baseline()
+    _log("=== 불변 기준 재고정 ===")
+    _log(f"  이유: {args.reason}")
+    if old is None:
+        _log("  이전 기준: 없음 또는 손상 — 현재 상태 전부를 새 기준으로 잡는다")
+        _log("  ⚠️ 트리가 이미 조작돼 있다면 그 조작본이 기준이 된다. 먼저 확인하라:")
+        _log("     git status --short && git diff --stat")
+        changed = sorted(cur)
+    else:
+        changed = sorted(k for k in set(old) | set(cur) if old.get(k) != cur.get(k))
+        if not changed:
+            _log("  변경 없음 — 현재 기준과 같다 (재고정은 무해하다)")
+        for k in changed:
+            _log(f"  ~ {k}: {old.get(k, '<없음>')} → {cur.get(k, '<없음>')}")
+    _pin_manifest(cur)
+    _append_ledger({"exp": "-", "outcome": "REPIN", "reason": args.reason,
+                    "changed": changed, "by": os.environ.get("USER", "?")})
+    _log(f"✅ 재고정 완료 ({len(cur)}건) → {_rel(_AR / _MANIFEST_FILE_NAME)}")
+    return 0
+
+
 def cmd_self(args) -> int:
     """의존성·경로·불변 매니페스트를 점검한다."""
     ok = True
     _log("=== autoresearch self ===")
-    for rel in _IMMUTABLE:
-        exists = (_ROOT / rel).is_file()
-        ok &= exists
-        _log(f"  {'✅' if exists else '❌'} 불변 파일 {rel}")
+    files = _immutable_files()
+    ok &= bool(files)
+    _log(f"  {'✅' if files else '❌'} 불변 집합 도출 {len(files)}건 "
+         f"(목록: autoresearch.py manifest)")
+    for rel, patterns in _IMMUTABLE_TREES:
+        have = sum(1 for f in files if f.startswith(rel + "/"))
+        _log(f"      {rel}/{{{','.join(patterns)}}} → {have}건")
     suite = _ROOT / "tests" / "suite" / "run_suite.py"
     _log(f"  {'✅' if suite.is_file() else '❌'} 적합도 함수(스위트) {_rel(suite)}")
+    pinned = _load_baseline()
+    _log(f"  {'✅' if pinned else 'ⓘ '} 기준 매니페스트 "
+         + (f"고정 {len(pinned)}건" if pinned
+            else "없음·손상 — init 또는 repin 필요 (run 은 멈춘다)"))
+    if pinned:
+        drift = sorted(k for k in set(pinned) | set(files)
+                       if pinned.get(k) != _manifest().get(k))
+        _log(f"  {'✅' if not drift else '⚠️ '} 기준 대비 변경 "
+             + ("없음" if not drift else f"{len(drift)}건 {drift[:5]} — repin 또는 복구"))
     _log(f"  {'✅' if _PROGRAM.is_file() else 'ⓘ '} program.md {'있음' if _PROGRAM.is_file() else '없음 (init 필요)'}")
     have_oc = shutil.which("opencode") is not None
     _log(f"  {'✅' if have_oc else '❌'} opencode 실행 파일")
-    _log(f"  ⓘ 매니페스트: {json.dumps(_manifest(), ensure_ascii=False)}")
     _log(f"  ⓘ 하네스 본체 정책 주입 경로: {_rel(_PROMOTED)} "
          f"({len(_policy_files(_PROMOTED))}개)")
     return 0 if ok and have_oc else 1
@@ -566,6 +777,10 @@ def main() -> None:
     p_run.add_argument("--budget-min", type=int, default=0, help="전체 예산(분, 0=무제한)")
 
     sub.add_parser("status", help="원장 요약 + 챔피언 정책")
+    sub.add_parser("manifest", help="불변 집합 출력 (`| wc -l` 로 센다)")
+
+    p_rp = sub.add_parser("repin", help="불변 기준선 재고정 (사람 승인 — 자동 호출 없음)")
+    p_rp.add_argument("--reason", required=True, help="왜 기준을 바꾸는가 (원장에 남는다)")
 
     p_pr = sub.add_parser("promote", help="승자를 하네스 본체에 반영 (사람 승인 게이트)")
     p_pr.add_argument("exp", help="실험 ID (예: exp-003)")
@@ -575,6 +790,7 @@ def main() -> None:
 
     args = parser.parse_args()
     sys.exit({"init": cmd_init, "run": cmd_run, "status": cmd_status,
+              "manifest": cmd_manifest, "repin": cmd_repin,
               "promote": cmd_promote, "self": cmd_self}[args.cmd](args))
 
 

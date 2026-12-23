@@ -3,7 +3,8 @@
 LangChain "loop engineering" 의 **Loop 2(Verification Loop)** 를 하네스에 이식한 정형화 도구.
 "Agent runs → output scored against a rubric → retried with feedback" 를 상태로 추적한다.
 
-**loop 오버레이 보유 7 변형 전용** — `claude.loope` · `localllm` · `localllm.aif` · `localllm.nem` · `claude.aif` · `claude.vela.v0.1` (+ 메인 하네스). (ADR-014 / ADR-017 loope 계보 승격 / ADR-020 aif / ADR-023 vela). 나머지 변형엔 `verify_loop.py` / rubrics 가 없어 미인식.
+**loop 오버레이 보유 변형 전용** — 메인 하네스 + `lint.py` 의 `_VARIANTS_WITH_LOOP` 에 등재된 변형. (ADR-014 / ADR-017 loope 계보 승격 / ADR-023 vela). 나머지 변형엔 `verify_loop.py` / rubrics 가 없어 미인식.
+**수를 적지 않는다** — `python3 -c "import re,pathlib; print(re.search(r'_VARIANTS_WITH_LOOP = (\[[^]]*\])', pathlib.Path('.claude/bin/lint.py').read_text()).group(1))"` 로 센다. 전 판은 "7 변형" 이라 적었는데 F048/ADR-029 변형 축소 뒤 **낡은 수**였다.
 
 > 하네스는 이미 Reviewer→NEEDS REVISION→재시도 + 3회 에스컬레이션 규칙을 갖고 있었으나,
 > **rubric 이 암묵적이고 재시도 상태가 코드화되지 않았다.** 이 도구가 그 둘을 명시적·유계로 만든다.
@@ -15,6 +16,10 @@ LangChain "loop engineering" 의 **Loop 2(Verification Loop)** 를 하네스에 
 python3 .claude/bin/verify_loop.py start <F> --rubric code-review    # 루프 개시
 python3 .claude/bin/verify_loop.py record <F> --grader lint --verdict pass
 python3 .claude/bin/verify_loop.py record <F> --grader reviewer --verdict revision --must 1 --should 2 --notes "docstring 누락"
+python3 .claude/bin/verify_loop.py record <F> --grader reviewer --verdict revision \
+    --must 1 --should 1 \
+    --item "MUST-1: <어디가 왜 문제이고 무엇을 고쳐야 하는지>" \
+    --item "SHOULD-1: <같은 형식으로 1건씩>"          # 항목 본문 보존 — 절단되지 않는다
 python3 .claude/bin/verify_loop.py record <F> --grader reviewer --verdict pass
 python3 .claude/bin/verify_loop.py record <F> --grader architect --verdict pass --notes "<결정>"  # 에스컬레이션 해제
 python3 .claude/bin/verify_loop.py status <F>                        # 루프 상태·이력
@@ -97,6 +102,28 @@ in-loop    ← 그 외
 > `record` 는 받고, 그 다음은 `gates_broken` 이 본다. 그리고 정직하게: 이 도구는 아무것도
 > **실행하지 않는다**. 기록은 측정이 아니라 **주장**이고, 거짓 기록은 막지 못한다 —
 > 바뀐 것은 조용한 누락이 **보이는 주장**이 된 것뿐이다.
+
+## 건수와 **항목 본문**은 다른 것이다 (F034)
+
+`--must 3 --should 6` 은 **몇 건인지**만 남긴다. 무엇이었는지는 `--notes` 로 가는데,
+`notes` 는 한 줄 요약이라 개행이 공백이 되고 2000자에서 잘린다. 그래서 F020 재검토 때
+3차 리뷰의 **SHOULD 6건·CONSIDER 6건 중 어느 것도 기록에서 복원되지 않았다** — 루프가
+"재시도 상태를 코드화한다"(ADR-014)고 선언했는데 정작 재시도를 유발한 근거가 루프 밖에 있었다.
+
+| 필드 | 무엇 | 절단 | 개행 |
+|---|---|---|---|
+| `--notes` | 라운드 **한 줄 요약** | 2000자에서 절단 | 공백으로 치환 |
+| `--must` / `--should` | **건수** | — | — |
+| `--item` (반복) | **항목 본문** — 재검토가 읽을 근거 | **없음** | **보존** |
+
+- `status` 가 항목을 **그 라운드 아래에** 들여써서 보여준다. 이어지는 줄도 들여써지므로
+  여러 줄 항목이 다음 라운드와 섞이지 않는다 (자르지 않고 해결).
+- 절단이 없는 대신 attempt 하나의 **총량 상한**이 있고, 넘으면 **부작용 없이 거부**한다
+  (exit 1). 말없이 잘라 두면 다음 사람은 잘렸다는 사실조차 모른다 — 그게 애초의 결함이다.
+- 보존 파일이 깨져 항목을 읽지 못하면 `⚠️ 읽을 수 없는 항목 N건` 으로 **따로** 말한다.
+  "항목이 원래 없다"(옛 루프)와 "보존이 깨졌다"는 다른 사실이고, 읽기 실패를 조용한 0건으로
+  읽으면 에스컬레이션 재검토가 **빈 근거 위에서** 돈다.
+- 항목은 **기록**이지 판정이 아니다 — `status`·예산·게이트 어느 차원도 바꾸지 않는다.
 
 ## 에스컬레이션을 푸는 법
 

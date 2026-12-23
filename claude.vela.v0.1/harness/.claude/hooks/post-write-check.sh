@@ -166,6 +166,21 @@ PYEOF
   # `regenerate-index` 는 네 문서에 인용돼 있고 호출은 0건이며 그래서
   # docs/index.md 가 6개월 낡았다. 하네스가 Feature 가 열리는 것을 실제로
   # 보는 지점은 여기 하나뿐이고, 훅은 에이전트의 기억력에 기대지 않는다.
+  #
+  # **비교 기준은 `HEAD` 다 — 직전 편집이 아니다.** 위에서 `PREV_TMP` 에
+  # `git show HEAD:<경로>` 를 담았고, 훅은 그것 말고 과거를 기억하지 않는다.
+  # 그래서 정확한 서술은 이렇다:
+  #   · `HEAD` 가 `todo`/부재 + 워킹트리가 `in-progress`  → **운다**
+  #   · `HEAD` 가 이미 `in-progress`                      → **침묵한다** (재개)
+  #   · 커밋 전에 같은 파일을 다시 기록하면 `HEAD` 는 그대로이므로 **다시 운다**
+  # 셋째 줄을 전 판 주석은 "매 편집마다 울리지 않는다" 라고 적었고 ADR-030 결정 2 는
+  # "재개할 때는 울리지 않는다" 라고 적었다 — 둘 다 **커밋 뒤에만 참**이었다.
+  # 동작이 아니라 서술을 고친 이유: 직전 상태를 따로 기억하려면 훅 전용 상태
+  # 파일(일곱째 저장소)이 필요한데, ADR-030 결정 1 이 저장소를 더하지 않기로 한
+  # 바로 그 이유가 여기에도 그대로 적용된다. 그리고 `HEAD` 는 커밋되기 전까지
+  # 유일하게 **지속되는** 기준이다. 셋 다 `tests/test_learn_recall.py` 의
+  # `GitFixtureHookTest` 가 git 리포로 고정한다 — 비-git tmp 에서는 `prev` 가 늘
+  # 비어 있어 '침묵' 분기에 **한 번도 도달하지 않는다**.
   OPENED=$(python3 - "$PREV_TMP" "$CURR_TMP" <<'PYEOF'
 import json, sys, os
 
@@ -187,7 +202,8 @@ prev_st = {f["id"]: f.get("status") for f in (prev or [])
 for f in curr:
     if not isinstance(f, dict) or f.get("status") != "in-progress":
         continue
-    # 이미 in-progress 였으면 '여는 순간' 이 아니다 — 매 편집마다 울리지 않는다
+    # HEAD 가 이미 in-progress 였으면 '여는 순간' 이 아니다 (재개 — 침묵).
+    # prev 는 HEAD 이므로, 커밋 전에는 같은 전이가 편집마다 다시 울린다.
     if prev_st.get(f.get("id")) != "in-progress":
         print(f.get("id", ""))
 PYEOF

@@ -100,6 +100,10 @@ _HARNESS_ROOT = Path(__file__).resolve().parents[2]
 _SHARED_DECL = "shared-space.json"
 _WRITERS = ("planning", "develop")
 
+#: brief 가 트리 안에서 사는 **상대 위치**. 단독 배치의 기본 거처도, 미끼를
+#: 훑는 자리도 전부 여기 하나에서 나온다 — 적는 자리가 둘이면 둘은 갈린다.
+_PRODUCT_REL = ("docs", "product")
+
 
 class SharedSpaceError(Exception):
     """공유 공간을 **확정하지 못했다**. 기본값으로 때우지 않는다."""
@@ -139,7 +143,7 @@ def _shared_space() -> tuple:
     """
     decls = _declarations(_HARNESS_ROOT)
     if not decls:
-        return (_HARNESS_ROOT / "docs" / "product", "planning", None)
+        return (_HARNESS_ROOT.joinpath(*_PRODUCT_REL), "planning", None)
     if len(decls) > 1:
         raise SharedSpaceError(
             "공유 공간 선언이 둘 이상이다 — 어느 쪽이 참인지 코드가 정할 수 없다:\n  "
@@ -171,7 +175,54 @@ def _shared_space() -> tuple:
     return (path, writer, source)
 
 
-def _strays(briefs: Path) -> list:
+def _briefs_in(directory: Path) -> list:
+    """
+    `directory` 안의 brief 파일. **brief 의 glob 은 이 함수 하나다.**
+
+    전 판은 `_targets` 와 `_strays` 가 같은 glob 을 **각자** 적고 있었다. 한쪽만
+    고치면 '검사 대상' 과 '미끼' 의 경계가 갈리고, 갈린 틈에 있는 문서는 대상도
+    미끼도 아니어서 **아무도 보지 않는다**. 같은 사실의 사본을 둘 두지 않는다.
+
+    `README.md` 는 빼는데, 그것은 조립기가 템플릿으로 깔아 두는 파일이기
+    때문이다 — 미끼로 치면 조립 직후가 늘 BLOCK 이고 늘 막는 게이트는 꺼진다.
+    """
+    if not directory.is_dir():
+        return []
+    return sorted(p for p in directory.glob("*.md") if p.name != "README.md")
+
+
+def _brief_homes(source: Path | None) -> list:
+    """
+    이 배치에서 brief 가 **살 수 있는** 자리 전부 (가까운 순 · 중복 제거).
+
+    둘이다 — **내 하네스 트리**와 **선언이 놓인 트리**. 복합 구성은 그 둘을 한
+    리포에 앉히고 `shared-space.json` 이 그중 하나를 거처로 고른다. 고르지 않은
+    쪽이 곧 **미끼가 남는 자리**다.
+
+    범위를 배치에서 도출하지 않으면 **거처에 따라 판정이 꺼진다**: 전 판은 내
+    트리 하나만 봐서, 공유 공간이 기획 쪽인 배치에서는 훑는 곳과 거처가 같아져
+    `_strays` 가 원리적으로 빈 목록이었다. 그 배치에서 루트에 남은 미끼는
+    `targets` **exit 2('문서 없음 — 정상')** 로 보고됐고, 인계 게이트는 규칙대로
+    조용히 통과했다 (F047 리뷰 MUST-1 실측).
+
+    세 트리 이상인 배치(기획 하네스 둘)도 **덮인다** — 인계 게이트가 발견한
+    하네스마다 검사기를 부르고, 각 하네스가 '내 트리 + 선언 트리' 를 보므로
+    합집합이 전부가 된다. 여기서 리포를 통째로 훑지 않는 이유는 그 walk 가
+    배포 트리·빌드 산출물까지 brief 거처 후보로 읽기 때문이다.
+    """
+    homes = [_HARNESS_ROOT.joinpath(*_PRODUCT_REL)]
+    if source is not None:
+        homes.append(source.parent.joinpath(*_PRODUCT_REL))
+    seen, out = set(), []
+    for home in homes:
+        key = home.resolve()
+        if key not in seen:
+            seen.add(key)
+            out.append(home)
+    return out
+
+
+def _strays(briefs: Path, source: Path | None) -> list:
     """
     공유 공간 **밖**에 남은 brief.
 
@@ -179,19 +230,19 @@ def _strays(briefs: Path) -> list:
     곳이 갈리고, 갈린 날부터 게이트는 **빈 집합을 판정하며 초록**이다 —
     ADR-026 결정 24 가 복합 구성에서 실측한 바로 그 모양이다.
     """
-    own = (_HARNESS_ROOT / "docs" / "product").resolve()
-    if own == briefs or not own.is_dir():
-        return []
-    return sorted(p for p in own.glob("*.md") if p.name != "README.md")
+    target = briefs.resolve()
+    return sorted(path for home in _brief_homes(source)
+                  if home.resolve() != target
+                  for path in _briefs_in(home))
 
 
 def _brief_dir() -> Path:
     """검사 대상이 사는 디렉토리. 미끼가 있으면 판정하지 않는다 (fail-closed)."""
-    briefs, _, _ = _shared_space()
-    stray = _strays(briefs)
+    briefs, _, source = _shared_space()
+    stray = _strays(briefs, source)
     if stray:
         raise SharedSpaceError(
-            f"공유 공간은 {briefs} 인데 내 트리에도 brief 가 있다:\n  "
+            f"공유 공간은 {briefs} 인데 그 밖에도 brief 가 있다:\n  "
             + "\n  ".join(str(p) for p in stray)
             + "\n거처가 둘이면 판정은 한쪽만 보고, 다른 쪽은 아무도 안 본다. "
               "옮기거나 지우고 다시 부른다")
@@ -263,7 +314,12 @@ _NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
 _QUALIFIER_RE = re.compile(r"(이하|이상|미만|초과|까지|내외|±|<=|>=|<|>|~|\+|-)")
 # 가정의 해소 근거 — '근거' 라는 **글자**가 아니라 `근거:` 뒤의 내용을 요구한다.
 # 전 판은 `"근거" not in state` 라, `상태: 해소 — 근거 없음` 이 통과했다 (F045 ㄱ).
-_EVIDENCE_RE = re.compile(r"근거[ \t]*[:：][ \t]*\S")
+#
+# `\S` 가 아니라 `[^\s)）]` 인 이유 (F045 리뷰 SHOULD-1): 표준 서식이
+# `해소(근거: …)` 라서 `\S` 는 **닫는 괄호에 걸린다** — `해소(근거: )` 와
+# `해소(근거:)` 가 통과했고, 그러면 판정 메시지의 "`근거:` 뒤의 **내용**을 본다"
+# 가 하필 표준 서식에서 거짓이 된다.
+_EVIDENCE_RE = re.compile(r"근거[ \t]*[:：][ \t]*[^\s)）]")
 
 # ---------------------------------------------------------------------------
 # 렌더되는 줄의 판별 — **여기 하나다** (ADR-026 결정 20)
@@ -441,7 +497,7 @@ class PlanDoc:
             if node_id in self.nodes:
                 continue  # 중복은 PLAN-ID 가 보고한다 — 여기서 덮어쓰지 않는다
             self.nodes[node_id] = {"kind": kind, "title": title,
-                                   "body": self._body_of(node_id), "seg": seg}
+                                   "body": self._body_of(seg, node_id), "seg": seg}
 
         self.metric_rows, self.metrics = [], {}
         for seg in self.segments:
@@ -559,11 +615,30 @@ class PlanDoc:
                 out[key.strip()] = value.strip()
         return out, sorted(k for k, count in seen.items() if count > 1)
 
-    def _body_of(self, node_id: str) -> str:
-        """`### <id> —` 헤딩 다음부터 다음 헤딩 전까지."""
-        found = re.search(rf"^###\s+{node_id}\s+—.*?$(.*?)(?=^#{{2,3}}\s|\Z)",
-                          self.body, re.MULTILINE | re.DOTALL)
-        return found.group(1) if found else ""
+    @staticmethod
+    def _body_of(seg: dict, node_id: str) -> str:
+        """`### <id> —` 헤딩 다음부터 **그 조각 안의** 다음 헤딩 전까지.
+
+        **헤딩 판별은 `_heading_of` 하나를 쓴다** (결정 15). 전 판은 경계를
+        인라인 정규식(`(?=^#{2,3}\\s|\\Z)`)으로 따로 적었고, 그래서 레벨 1 헤딩이
+        경계가 **아니었다** — 요구사항 뒤에 `# 메모` 한 줄을 두면 그 아래 `[M1]` 이
+        윗 노드의 본문으로 빨려 들어가, 지표를 가리키지 않는 요구사항의 판정이
+        통째로 꺼졌다 (F045 리뷰 MUST-3 의 반례).
+
+        조각 **안에서만** 읽으므로 조각 경계(레벨 1·2 헤딩)는 자연히 경계가 되고,
+        같은 사실(어디서 헤딩이 끝나는가)을 적는 자리가 하나로 준다.
+        """
+        out, inside = [], False
+        for line in seg["text"].splitlines():
+            found = _NODE_RE.match(line)
+            if found and f"{found.group(1)}{found.group(2)}" == node_id:
+                inside = True
+                continue
+            if inside and _heading_of(line):
+                break
+            if inside:
+                out.append(line)
+        return "\n".join(out)
 
     @staticmethod
     def _parse_metrics(text: str):
@@ -1199,12 +1274,25 @@ def _scope_bucket(scope_text: str, heading: str) -> set:
     절 전체의 참조를 긁으면 사유 안의 *인용*이 귀속으로 오독된다 —
     "[R1] 과 기한이 맞지 않는다" 라고 적은 비범위 항목이 R1 을 비범위로
     귀속시켜 버린다. 귀속은 위치가 정하고, 그 밖의 참조는 인용이다.
+
+    **헤딩 판별은 `_heading_of` 하나를 쓴다** (결정 15). 전 판은 줄머리 `###` 를
+    인라인으로 요구해서 `#### 비범위`·`- ### 비범위`·`> ### 비범위` 가 버킷이
+    아니게 됐다 — 셋 다 렌더되는 헤딩인데 버킷이 통째로 사라지고, 그러면 겹침·
+    미귀속 판정이 **조용히 꺼진다** (F045 리뷰 MUST-3 의 반례).
+
+    5절의 `###` 이상 헤딩은 **버킷 이름**이다 — 노드를 담는 절이 아니므로
+    `_unread_regions` 의 '전수가 노드' 규칙을 받지 않는다 (`### MVP` 는 노드처럼
+    보이지도 않는다). 버킷을 가르는 것이 이 함수의 유일한 일이다.
     """
-    found = re.search(rf"^###\s*{heading}.*?$(.*?)(?=^###\s|\Z)",
-                      scope_text, re.MULTILINE | re.DOTALL)
-    if not found:
-        return set()
-    return {f"{k}{n}" for k, n in _BULLET_REF_RE.findall(found.group(1))}
+    collected, inside = [], False
+    for line in scope_text.splitlines():
+        head = _heading_of(line)
+        if head:
+            inside = head[1].startswith(heading)
+            continue
+        if inside:
+            collected.append(line)
+    return {f"{k}{n}" for k, n in _BULLET_REF_RE.findall("\n".join(collected))}
 
 
 def check_scope(doc: PlanDoc) -> list:
@@ -1347,14 +1435,17 @@ def load_doc(path: Path) -> PlanDoc:
 
 
 def _targets(arg: str | None) -> list:
-    """검사 대상 문서 목록을 정한다."""
+    """
+    검사 대상 문서 목록을 정한다.
+
+    고르는 술어는 `_briefs_in` 하나다 — `_strays` 가 미끼를 판별할 때 쓰는 것과
+    **같은 함수**다. 둘이 각자 glob 을 들고 있으면 대상도 미끼도 아닌 문서가
+    생기고, 그 문서는 아무도 보지 않는다.
+    """
     if arg:
         path = Path(arg)
         return [(path if path.is_absolute() else Path.cwd() / path).resolve()]
-    briefs = _brief_dir()
-    if not briefs.is_dir():
-        return []
-    return sorted(p for p in briefs.glob("*.md") if p.name != "README.md")
+    return _briefs_in(_brief_dir())
 
 
 def _scope_line(docs: list) -> str:

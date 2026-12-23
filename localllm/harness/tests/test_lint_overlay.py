@@ -1484,8 +1484,17 @@ class MirrorCommandTest(unittest.TestCase):
         """
         pat = _re.compile(r"MR-\d+\s*~\s*\d+")
         guides = [d for d in self._documented_docs() if d.name == "CLAUDE.md"]
-        self.assertGreaterEqual(len(guides), 2,
-                                f"읽은 가이드가 {len(guides)}개뿐이다 — 사본 탐색이 깨졌다 (공회전)")
+        # 하한은 **배치에서 도출**한다. "사본이 둘 이상" 은 템플릿 트리를 가진
+        # 메인 리포에서만 참이고, 변형에 미러된 사본에는 `CLAUDE.md` 가 설계상
+        # 하나뿐이다 — 자기 자신이다. 그 하나를 "탐색이 깨졌다" 로 읽으면
+        # **대상 없음과 관측 실패를 뭉개는** 바로 그 결함이 된다 (F042).
+        # 건너뛰지는 않는다: 사본이 하나여도 그 하나는 검사해야 한다.
+        in_main = (_ROOT / "src" / "harness_template").is_dir()
+        self.assertGreaterEqual(
+            len(guides), 2 if in_main else 1,
+            f"읽은 가이드가 {len(guides)}개뿐이다 — 사본 탐색이 깨졌다 (공회전). "
+            + ("메인 리포에서는 메인 + 활성 변형이 잡혀야 한다"
+               if in_main else "변형 사본에서도 자기 CLAUDE.md 하나는 잡혀야 한다"))
         bad = []
         for doc in guides:
             rel = str(doc.relative_to(_ROOT))

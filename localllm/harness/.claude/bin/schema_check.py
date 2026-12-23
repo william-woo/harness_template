@@ -19,9 +19,20 @@
   이 패턴이 실제 결함이 난 형태이고, 넓히면 오탐이 급증한다 ('name'·'path' 같은 평범한
   영어 단어를 인자로 오인한다 — 실제로 겪었다).
 
-  **미검출 케이스**: 지시문이 f-string 보간으로 조립되면(`f"... {args} ..."`) 인자 이름이
-  소스에 문자로 남지 않아 검사가 지나친다. 그런 지점은 스키마에서 파생되므로 애초에
-  어긋날 수 없다는 것이 설계상 근거이지만, 검사기가 그것을 **증명하지는 못한다**.
+  **보간(f-string)에 대한 면제는 좁다**: 중괄호가 있다는 이유만으로 건너뛰지 않는다.
+  필수 인자가 **하나도 문자로 남지 않은** 지시만 "완전 파생" 으로 보고 면제하고, 하나라도
+  문자로 적혀 있으면 나머지 필수 인자도 문자로 있어야 한다. F031 을 낳은 바로 그 결함이
+  이 틈으로 빠져나갔었다 — `edit` 를 지목하면서 `filePath` 만 리터럴이고 `oldString`·
+  `newString` 이 없는 f-string 이었는데, 중괄호 하나에 도구명·인자가 통째로 면제됐다.
+
+  **아직 닫지 못한 것** (닫았다고 적지 않는다):
+  · 완전 파생 지시(인자가 전부 보간 슬롯에서 오는 형태)는 **여전히 검사하지 않는다**.
+    그 정합은 파생 함수의 단위 테스트(`tests/test_schema_instructions.py`) 몫이다 —
+    새 파생 지점을 그 형태로 쓰면 이 검사기는 또 통과시킨다.
+  · 리터럴과 보간을 섞되 인자를 보간 슬롯으로 넘기는 지시는 **거짓 BLOCK** 이 된다.
+    지시는 완전 파생이거나 완전 리터럴이어야 한다 — 이 검사기가 강제하는 규약이다.
+  · 정규식이 보는 문형은 셋뿐이다. 문두가 다르면(`Remember the bash tool needs …`)
+    매치되지 않고, 이어붙인 한 줄 안의 두 번째 `Use the X tool …` 은 앞 매치에 삼켜진다.
 
 사용:
   python3 .claude/bin/schema_check.py            # 검사 (BLOCK 있으면 exit 1)
@@ -54,8 +65,11 @@ _CALL_ALT = [
     # "The bash tool needs both arguments: command and description."
     re.compile(r"The (\w+) tool (?:needs|requires)[^\n]*"),
 ]
-# `{rel}` 같은 f-string 보간이 든 지시는 **파생 지시**다 — 리터럴 검사 대상이 아니라
-# 별도로 센다 (지시를 만드는 코드이지, 지시 그 자체가 아니다).
+# `{rel}` 같은 f-string 보간. **보간이 있다는 사실만으로는 면제하지 않는다** — 전 판은
+# 중괄호가 하나라도 보이면 건너뛰었고, F031 을 낳은 결함이 정확히 그 형태였다
+# (`edit` 를 지목하고 `filePath` 만 리터럴인 f-string). 리터럴로 적힌 도구명·인자까지
+# 통째로 면제되면 검사기는 그 결함을 **그 형태 그대로** 놓친다.
+# 면제는 필수 인자가 하나도 문자로 남지 않은 **완전 파생** 지시에 한정한다 (`check`).
 _INTERP = re.compile(r"[{}]")
 
 
@@ -127,23 +141,32 @@ def check() -> tuple[list[str], dict]:
         for alt in _CALL_ALT:
             found.extend(alt.finditer(text))
         for m in sorted(found, key=lambda x: x.start()):
-            if _INTERP.search(m.group(0)):
-                stats["derived"] += 1      # 파생 지시 — 리터럴 검사 대상이 아니다
-                continue
-            stats["instructions"] += 1
             rest = m.group(2) if m.re.groups >= 2 else m.group(0)
             tool = m.group(1)
             spec = tools.get(tool)
-            if spec is None:
-                problems.append(f"{src.name}: 알 수 없는 도구 '{tool}' 를 지목합니다 "
-                                f"(스냅샷에 없음: {sorted(tools)})")
+            if spec is not None and not isinstance(spec, dict):
+                stats["instructions"] += 1
+                problems.append(f"{src.name}: 스냅샷의 '{tool}' 정의가 객체가 아닙니다 "
+                                f"({type(spec).__name__}) — 기준을 신뢰할 수 없습니다")
                 continue
             # 필수 인자 누락만 본다. "인자가 아닌 것을 넘긴다"는 검사는 오탐이 크다 —
             # 'name'·'path'·'content' 는 평범한 영어 단어라 산문 지시문에 늘 등장한다.
             # 실제 결함(`edit` 를 지목하고 oldString/newString 없이 부르게 한 것)은
             # 필수 인자 누락으로 정확히 잡힌다 (측정 11 결과 13).
-            missing = [r for r in (spec.get("required") or [])
-                       if not re.search(rf"\b{re.escape(r)}\b", rest)]
+            required = [r for r in ((spec or {}).get("required") or []) if isinstance(r, str)]
+            literal = [r for r in required if re.search(rf"\b{re.escape(r)}\b", rest)]
+            if spec is not None and not literal and _INTERP.search(m.group(0)):
+                # 필수 인자가 **하나도** 문자로 남지 않았다 = 문구 전체가 스냅샷에서 온다.
+                # 인자가 하나라도 문자로 적혀 있으면 손으로 쓴 지시로 보고 아래에서 검사한다.
+                stats["derived"] += 1
+                continue
+            stats["instructions"] += 1
+            if spec is None:
+                # 도구 이름은 보간 여부와 무관하게 늘 리터럴이다 — 그래서 항상 검사한다.
+                problems.append(f"{src.name}: 알 수 없는 도구 '{tool}' 를 지목합니다 "
+                                f"(스냅샷에 없음: {sorted(tools)})")
+                continue
+            missing = [r for r in required if r not in literal]
             if missing:
                 problems.append(
                     f"{src.name}: '{tool}' 도구를 지목하면서 필수 인자 {missing} 가 "

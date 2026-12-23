@@ -37,7 +37,32 @@
 ### 결정 1 — 보관소를 폐지한다. **git 이력이 보관소다**
 
 `deprecated/` 디렉토리를 두지 않는다. 추적 파일은 `git rm -r` 로 지워 이력을 보존하고,
-되살릴 때는 `git log --diff-filter=D -- '<경로>'` 로 커밋을 찾아 `git checkout <커밋>^ -- <경로>` 한다.
+되살릴 때는 삭제 커밋을 찾아 그 **부모**에서 꺼낸다.
+
+**리포가 둘이라 명령도 둘이다.** `src/harness_template` 는 자체 remote 를 가진 **중첩 리포**
+이고 메인 `.gitignore` 가 `src/` 를 무시한다. 그래서 변형 트리의 삭제 이력은 **중첩 리포에만**
+있고, 동결 가드의 은퇴 이력은 **메인 리포에만** 있다 (F048 리뷰 MUST-1 환류 — 전 판은 둘 다
+메인 경로로 적어서, 적힌 대로 돌리면 **빈 출력 + exit 0** 이었다. 그 빈 출력이 "이력이 없다"
+로 읽힌다):
+
+```bash
+# ① 삭제된 변형 트리 → 중첩 리포
+git -C src/harness_template log --reverse --diff-filter=D --format='%h %s' -- 'deprecated/<이름>/*'
+git -C src/harness_template checkout <맨 위(= 가장 오래된) 커밋>^ -- deprecated/<이름>
+
+# ② 은퇴한 동결 가드 → 메인 리포
+git log --diff-filter=D --format='%h %s' -- '.claude/freeze-manifest.json'
+git checkout <그 커밋>^ -- .claude/freeze-manifest.json
+git show <그 커밋> -- .claude/bin/lint.py   # 지워진 심볼·등록을 보여 준다
+                                            # (검사기는 그 뒤로 더 바뀌었다 — 통째 checkout 금지)
+```
+
+`--reverse` 가 필요한 이유는 같은 경로에 **후속 정리 커밋**이 하나 더 있기 때문이다
+(`8846bc8` — 런타임 18건). 그쪽 부모에서 꺼내면 트리가 이미 없어서 또 빈손이 된다.
+
+**적은 대로 돌려서 확인했다** (격리 클론, 2026-12-23):
+①은 `24fa9b3` 를 찾아 `deprecated/claude.hermes` **132 파일**을 복원했고,
+②는 `d8970e1` 을 찾아 **53 경로** 매니페스트를 복원했다.
 
 **디렉토리로 보관하지 않는 이유**: 보관된 사본은 아무도 돌리지 않는다. 돌지 않는 사본은
 낡고, 낡은 사본은 "되살릴 수 있다" 는 착각만 남긴다. 실제로 2026-12-14 에
@@ -110,16 +135,28 @@ ADR-015 결정 6 을 폐기한다. 제거 대상은 **전부**다 —
 
 ### 결정 5 — gitignored 잔재는 **사용자가 지운다**. 대신 지우지 않고 남은 것을 보고한다
 
-`git rm -r` 은 추적 파일 1642건을 지웠지만 gitignored 190M(10680 파일)은 남는다.
+`git rm -r` 은 추적 파일 1642건을 지웠지만 gitignored 잔재는 남는다.
 삭제는 자율 경계 **3-A** 이고 비대화형 세션에서는 프롬프트가 자동 거부된다 — 실제로
 `rm -rf deprecated` 가 거부됐다. 우회하지 않는다.
 
 ```bash
+# 얼마나 남았는지는 적지 말고 **센다** (적어 둔 수는 다음 커밋에 낡는다)
+find src/harness_template/deprecated -type f | wc -l
+du -sh src/harness_template/deprecated
+
 rm -rf src/harness_template/deprecated       # 사용자가 직접
 ```
 
+> 2026-12-23 실측: **10662 파일 · 190M**. 최초 기록(`gitignored 190M(10680 파일)`)과
+> 정확히 18건 다르고, 그 18건은 후속 커밋 `8846bc8` 이 지운 **추적** 파일이다
+> (`git -C src/harness_template show 8846bc8 --name-status --format='' | wc -l`).
+> 즉 10680 은 gitignored 만이 아니라 **그 시점의 디스크 전체**였다 — 라벨이 수보다
+> 먼저 틀렸다. 그래서 위에 수 대신 **세는 명령**을 둔다.
+
 **조용히 넘어가지 않는 이유**: 잔재가 남아 있는 동안 `_real_layout()` 은 그 껍데기를
-보관 변형으로 읽는다(현재 11건). 그러면 결정 4 의 휴면 표시가 **뜨지 않아서**, 아무도
+보관 변형으로 읽는다(2026-12-23 현재 11건 —
+`find src/harness_template/deprecated -maxdepth 2 -type d -name harness | wc -l`).
+그러면 결정 4 의 휴면 표시가 **뜨지 않아서**, 아무도
 모르는 사이에 "배치 축이 살아 있다" 로 읽힌다. 거짓은 아니지만 과도기의 사실이고,
 과도기가 끝난 것을 코드가 알아야 한다. 코드는 알게 되어 있다 — 잔재가 사라지는 순간
 휴면 표시가 켜진다.
@@ -131,9 +168,11 @@ rm -rf src/harness_template/deprecated       # 사용자가 직접
   검사기 등록 부재 + 매니페스트 파일 부재를 고정한다. 매니페스트만 되살리면 즉시 실패한다
 - `tests/test_lint_overlay.py` 59 OK (동결 4 클래스 + `test_M2` 제거, `_placement` 제거)
 - `tests/test_fixture_grounding.py` 19 OK — 보관 0건 시뮬레이션에서도 19 OK (건너뜀 2)
-- **되돌리는 법**: `git log --diff-filter=D -- 'src/harness_template/deprecated/*'` 로
-  삭제 커밋을 찾아 복원하고, 이 커밋의 `lint.py`·매니페스트를 되돌린다. 해시는 바뀌지
-  않으므로 매니페스트는 그대로 맞는다 — 그것이 2026-10-23 에 이미 확인된 성질이다
+- **되돌리는 법**: 결정 1 의 ①+②를 둘 다 돌린다 — 변형 트리는 **중첩 리포**
+  (`git -C src/harness_template log --reverse --diff-filter=D -- 'deprecated/<이름>/*'`),
+  동결 가드는 **메인 리포**(`git log --diff-filter=D -- '.claude/freeze-manifest.json'`).
+  한쪽 경로로만 찾으면 다른 쪽은 빈 출력이다. 해시는 바뀌지 않으므로 매니페스트는
+  그대로 맞는다 — 그것이 2026-10-23 에 이미 확인된 성질이다
 
 ### 변이 관측 (2026-12-21 — 5/5 이름으로 사망)
 

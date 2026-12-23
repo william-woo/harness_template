@@ -151,6 +151,12 @@ repro·artifact 6건이 3 사본 중 1곳에만)와 미가드 내용 오버레�
 판단이었다. 매니페스트 경로에 접두만 끼우니 해시가 전부 맞았고, 공짜로 유지되는 가드를
 버린 것이었다. 둘을 함께 끄면 안 되는 이유는 `deprecated/README.md` 의 표에 있다.
 
+> **2026-12-21 (F048 / ADR-029)**: 이 문단 전체가 **당시의 판단 기록**이다. 동결은
+> 그대로 강제되지 않는다 — 대상(`claude/`·`openai/`)이 삭제되면서 `LINT-FREEZE` 가
+> 함께 은퇴했다. 인용한 `deprecated/README.md` 도 **삭제됐다**; 읽으려면
+> `git -C src/harness_template show 24fa9b3^:deprecated/README.md` 한다
+> (삭제 커밋은 `git -C src/harness_template log --reverse --diff-filter=D -- 'deprecated/README.md'`).
+
 **축소의 부작용 — 단일 보유가 된 경로류는 지금 어느 미러 검사도 보지 않는다.** 비교할
 사본이 둘 이상 있어야 내용 가드가 성립하는데, 활성 변형이 셋으로 줄면서 `.opencode/*` ·
 `docs/poc/` · `tests/suite/` · `.claude/policy/` · `.claude/schema/` · `.claude/design/` ·

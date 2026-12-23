@@ -101,12 +101,25 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 >
 > `claude.loope` · `claude.vela.v0.1` · `localllm` 만 유지한다. 2026-10-23 에 나머지 13종을
 > `src/harness_template/deprecated/` 로 **옮겨** 두었는데, 2026-12-21 에 그 트리를 **삭제**했다.
-> **git 이력이 보관소다** — 되살리려면:
+> **git 이력이 보관소다** — 다만 **리포가 둘이라 명령도 둘**이다. `src/harness_template` 는
+> 자체 remote 를 가진 **중첩 리포**이고 메인 `.gitignore` 가 `src/` 를 무시한다. 그래서
+> 삭제된 변형 트리를 **메인 리포에서 찾으면 빈 출력 + exit 0** 이고, 그 빈 출력은
+> "이력이 없다" 로 읽힌다 — 보관소가 없는 지금 그것이 유일한 안전망이므로 나눠 적는다.
 >
 > ```bash
-> git log --diff-filter=D -- 'src/harness_template/deprecated/*'   # 삭제 커밋을 찾아
-> git checkout <커밋>^ -- src/harness_template/deprecated/<이름>   # 그 직전 상태를 꺼낸다
+> # ① 삭제된 변형 트리 → **중첩 리포** (`git -C src/harness_template`)
+> git -C src/harness_template log --reverse --diff-filter=D --format='%h %s' -- 'deprecated/<이름>/*'
+> git -C src/harness_template checkout <맨 위(= 가장 오래된) 커밋>^ -- deprecated/<이름>
+>
+> # ② 은퇴한 동결 가드(매니페스트·검사기) → **메인 리포**
+> git log --diff-filter=D --format='%h %s' -- '.claude/freeze-manifest.json'
+> git checkout <그 커밋>^ -- .claude/freeze-manifest.json
+> git show <그 커밋> -- .claude/bin/lint.py   # 지워진 심볼·등록을 보여 준다
+>                                             # (검사기는 그 뒤로 더 바뀌었다 — 통째 checkout 금지)
 > ```
+>
+> ①의 `--reverse` 는 **트리를 지운 커밋을 맨 위로** 올린다 — 뒤따르는 후속 정리 커밋의
+> 부모에서 꺼내면 트리가 이미 없어서 또 빈손이 된다.
 >
 > **동결 가드(`LINT-FREEZE`)는 대상과 같은 커밋에서 은퇴했다.** 매니페스트의 53/53 경로가
 > 전부 그 트리를 가리켰으므로, 지우고 가드만 남기면 **상시 55 BLOCK** 이 된다 — 늘 막는
@@ -128,7 +141,7 @@ PROCEED / CONSULT / ESCALATE 5초 내 결정. CONSULT 면 Reviewer/Architect 추
 | ~~orch/wiki/design/auto 계열~~ | deprecated — 오버레이 순차 제외였다. 살아 있는 축의 SSOT 는 여전히 `lint.py` 의 **`_*_OVERLAY_FILES` / `_VARIANTS_WITH_*`** 이고, 공유 파일 **안의** 오버레이는 `_CONTENT_OVERLAY_AXES` (ADR-015 결정 5) |
 | ~~`claude.gstack/` (표준)~~ | deprecated — gstack.auto 기준 + autonomous 오버레이 4 파일 제외였다 |
 | ~~`claude.productnw/`~~ | deprecated — nw(consortium) 오버레이는 main 에 없었다 |
-| ~~`claude/` (baseline) · `openai/.codex/`~~ | **삭제됨** (F048) — 동결 가드도 함께 은퇴했다. 되살리려면 git 이력에서 트리를 꺼내고 `check_freeze`·매니페스트를 되돌린다. **해시는 안 바뀌므로 매니페스트는 그대로 맞는다** (ADR-029) |
+| ~~`claude/` (baseline) · `openai/.codex/`~~ | **삭제됨** (F048) — 동결 가드도 함께 은퇴했다. 되살리려면 위 ①(중첩 리포에서 트리)과 ②(메인 리포에서 `check_freeze`·매니페스트)를 둘 다 돌린다. **해시는 안 바뀌므로 매니페스트는 그대로 맞는다** (ADR-029) |
 
 **중요**: F010 회귀 교훈 — 미러링 시 변형별 settings.json 을 덮어쓰지 말 것. 미러 작업 전 이 표 + LINT-MR 확인.
 

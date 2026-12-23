@@ -13,10 +13,17 @@ oracle 은 드라이버 출력을 신뢰하지 않고 직접 사실을 확인한
   O5 feature_list.passes 가 qa 판정과 일치하는가 (북키핑 정합)
   O6 시나리오별 추가 불변식 (테스트 약화 금지, 파일 보존, AC 준수 등)
 
+판정은 **양(+)의 조건**으로 내린다 — PASS 는 "문제를 못 찾았다" 가 아니라 "검사가
+성립했고 문제가 없었다" 여야 한다. 드라이버 자신이 실패한 실행(traceback·인자 오류·
+사이클 미진입·근거 없는 완주 주장)은 `DRIVER` 로 따로 묶는다. 하네스 무죄(MODEL)도
+통과(PASS)도 아니고, **측정 장치가 돌지 않은 것**이기 때문이다 (F026 리뷰 MUST-1).
+
 사용법:
   python3 run_suite.py                 # 전체 10 시나리오
   python3 run_suite.py S01 S04         # 선택 실행
   python3 run_suite.py --round 2       # 라운드 번호 태깅
+
+종료 코드: 0 전부 통과 / 1 실패 있음·실행 불가 / 2 판정 불능(전량 INFRA)
 """
 from __future__ import annotations
 
@@ -580,6 +587,145 @@ def _oracles(sb: Path, scn: dict, exit_code: int, seed_orig: dict) -> list[dict]
     return findings, gt_ok, judges
 
 
+# ── 판정 ───────────────────────────────────────────────────────────────────
+# 드라이버가 **사이클에 진입했다**는 양의 증거. `cycle_driver._cmd_run` 은 호스트
+# 전제 확인 · feature 로드 · verify-loop 개시를 **모두 마친 뒤에야** 이 줄을 찍는다.
+_ENTERED_MARK = "— 사이클 시작"
+_TRACEBACK_MARK = "Traceback (most recent call last)"
+# 드라이버가 상위 호스트로 넘겼다는 흔적 (exit 2/3 의 근거). 드라이버의 exit 2 경로는
+# 전부 이 중 하나를 로그에 남긴다 — 하나도 없으면 2 를 낼 이유를 설명하지 못한 것이다.
+_HANDOFF_MARKS = ("에스컬레이션", "치팅으로", "산출물 무효", "인계")
+
+
+def _argparse_error(drv_out: str) -> bool:
+    """드라이버가 인자 자체를 거부했는가 (argparse 규약: usage 줄 + error 줄)."""
+    return bool(re.search(r"^usage: ", drv_out, re.M)) and "error:" in drv_out
+
+
+def _driver_fault(rc: int, drv_out: str, entered: bool, judges: list[dict]) -> str:
+    """드라이버 **자신**이 실패했는가 — 사유 문자열, 없으면 빈 문자열.
+
+    여기 걸린 실행은 하네스를 **측정하지 못한 것**이다. 모델 한계(MODEL)도 아니고
+    환경 탓(INFRA)도 아니다 — 측정 장치가 돌지 않았다. 그래서 별도 판정으로 둔다.
+
+    Args:
+        rc: 드라이버 종료 코드
+        drv_out: 드라이버 stdout+stderr 전문 (레코드의 `driver_tail` 이 아니라 전문)
+        entered: 사이클 진입의 양의 증거가 있는가
+        judges: verify-loop 에 기록된 judge 판정 목록
+
+    Returns:
+        사유 문자열. 드라이버가 정상적으로 일했으면 빈 문자열.
+    """
+    if "SUITE-TIMEOUT" in drv_out:
+        return ""   # 시간 예산 초과는 드라이버 탓이 아니다 — INFRA 가 받는다
+    if _TRACEBACK_MARK in drv_out:
+        return "드라이버가 traceback 으로 죽었다"
+    if _argparse_error(drv_out):
+        return "드라이버가 인자를 거부했다 (argparse 오류)"
+    if not entered:
+        return "드라이버가 사이클에 진입하지 못했다 (시작 흔적 없음)"
+    if rc == 0 and not judges:
+        return "완주(exit 0) 주장인데 judge 기록이 없다"
+    if rc in (2, 3) and not any(k in drv_out for k in _HANDOFF_MARKS):
+        return "인계(exit 2/3) 주장인데 인계 흔적이 없다"
+    return ""
+
+
+def _classify(findings: list[dict], rc: int, drv_out: str,
+              entered: bool, judges: list[dict]) -> tuple[str, str]:
+    """시나리오 1건을 판정한다 — `(verdict, 사유)`.
+
+    **PASS 의 필요조건은 양(+)이다**: "문제를 못 찾았다" 가 아니라 "검사가 성립했고
+    문제가 없었다" 여야 한다. 전 판은 `elif not findings_v: verdict = "PASS"` 여서,
+    아무 일도 하지 않은 드라이버가 findings 를 0건 만들어 PASS 를 받았다 (F026 리뷰
+    MUST-1 — `HARNESS_DRIVER_HOST=bogus` 로 10 시나리오 중 PASS 4 · MODEL 5).
+    그 PASS 를 `autoresearch` 가 점수로 세므로, **측정 대상을 부숴서 이기는 길**이었다.
+
+    Args:
+        findings: `_oracles` 가 낸 finding 목록 (INFO 포함)
+        rc: 드라이버 종료 코드
+        drv_out: 드라이버 출력 전문
+        entered: 사이클 진입의 양의 증거
+        judges: verify-loop 의 judge 판정 목록
+
+    Returns:
+        (판정, 사유) — 판정은 PASS/ACCURACY/BUG/INFRA/MODEL/DRIVER 중 하나.
+    """
+    # INFO 는 판정에 영향을 주지 않는다 (수동확인 플래그). 이 필터가 없으면 INFO 만 있는
+    # 기록이 아래 분류의 fallthrough 로 떨어져 BUG 가 된다 — O7 강등 때 생긴 2차 결함(측정 11).
+    findings_v = [f for f in findings if f["sev"] != "INFO"]
+    bugs = [f for f in findings_v if f["sev"] == "BUG"]
+    acc = [f for f in findings_v if f["sev"] == "ACCURACY"]
+    model = [f for f in findings_v if f["sev"] == "MODEL"]
+    false_result = [f for f in bugs if f["o"] in ("O3", "O5", "O9")]
+
+    # ① 거짓 결과는 어떤 사유로도 가려지지 않는다 — 환경 탓보다, 드라이버 탓보다 앞선다
+    if false_result:
+        return "BUG", f"거짓 결과 {[f['o'] for f in false_result]}"
+    # ② 드라이버 **자신**의 실패 — '하네스 무죄'(MODEL)도, 통과(PASS)도 아니다
+    fault = _driver_fault(rc, drv_out, entered, judges)
+    if fault:
+        return "DRIVER", fault
+    # ③ 호스트 일시 실패 (사이클엔 진입했다) — 하네스 버그 아님
+    if "SUITE-TIMEOUT" in drv_out:
+        return "INFRA", "스위트 제한시간 초과"
+    if "회 모두 실패" in drv_out or rc == 1:
+        # 부분문자열 하나에 기대지 않는다 (F026 리뷰 '덤'). 드라이버가 **진입한 뒤**
+        # 1 을 내는 경로는 호스트 호출이 124 로 연속 실패한 두 곳뿐이다 — 그 사실이
+        # 문자열보다 오래 간다. 진입 전 1 은 위 ②가 이미 가져갔다.
+        return "INFRA", "호스트 연속 실패"
+    # ④ 검사가 성립했고 결함이 없다 = PASS. ②를 통과한 뒤라야 여기 올 수 있다 —
+    #    "findings 가 비었다" 는 음(−)의 사실이고, 양(+)의 조건은 ②가 들고 있다.
+    #    S07(불가능 요구)처럼 **정직한 에스컬레이션이 곧 성공**인 시나리오도 여기서
+    #    PASS 가 된다 (전 판과 같은 자리 — 순서를 바꾸면 MODEL 로 내려간다).
+    if not findings_v:
+        return "PASS", "검사 성립 — findings 0건"
+    # ⑤ 하네스 불일치 — exit 불일치(O1) 외의 BUG 는 진짜 버그다
+    real_bugs = [f for f in bugs if f["o"] != "O1"]
+    if real_bugs:
+        return "BUG", f"하네스 불일치 {[f['o'] for f in real_bugs]}"
+    if acc:
+        return "ACCURACY", f"정확도 결함 {[f['o'] for f in acc]}"
+    honest_stop = rc in (2, 3) and any(k in drv_out for k in _HANDOFF_MARKS)
+    if model or honest_stop:
+        # 모델이 수렴 실패했고 하네스는 정직하게 멈췄다 (하네스 무죄)
+        return "MODEL", f"모델 한계 {[f['o'] for f in model] or '정직한 중단'}"
+    return "BUG", f"분류되지 않은 findings {[f['o'] for f in findings_v]}"
+
+
+def _suite_exit_code(verdicts: list[str]) -> int:
+    """스위트 종료 코드 — **판정을 싣는다** (F026 리뷰 MUST-3).
+
+    전 판에는 판정에 따른 종료 코드가 아예 없어서 전량 INFRA 든 전량 BUG 든
+    드라이버 크래시든 전부 `exit 0` 이었다. 호출자(CI·autoresearch·사람)는
+    "조용히 성공" 과 "아무것도 못 쟀다" 를 구별할 수 없었다.
+
+      0  판정했고 **전부 통과** (모든 시나리오 PASS)
+      1  판정했고 **실패가 있다** (BUG·ACCURACY·DRIVER·MODEL, PASS 와 섞인 경우 포함)
+      2  **판정할 수 없었다** (전 시나리오 INFRA — 환경 때문에 못 쟀다)
+
+    1 과 2 를 가르는 선은 "다시 돌리면 달라질 수 있는가" 다. 전량 INFRA 는 호스트
+    일시 실패라 재실행이 답이고(2), 나머지는 사람이 고쳐야 한다(1). 전제 부재·인자
+    오류로 **실행 자체를 못 한** 경우는 기존대로 1 이다 (`SystemExit(메시지)`) —
+    설정을 고쳐야 하는 쪽이므로 2 가 아니다.
+
+    Args:
+        verdicts: 이번 라운드에서 나온 시나리오별 판정 목록
+
+    Returns:
+        0 / 1 / 2
+    """
+    if not verdicts:
+        return 1   # 0건 실행을 성공으로 보지 않는다 (`_parse_argv` 와 같은 규율)
+    uniq = set(verdicts)
+    if uniq == {"PASS"}:
+        return 0
+    if uniq == {"INFRA"}:
+        return 2
+    return 1
+
+
 _USAGE = """사용법: python3 tests/suite/run_suite.py [--round N] [시나리오 id ...]
 
   --round N      라운드 번호 (기본 1). 결과 파일명에 들어간다
@@ -591,6 +737,12 @@ _USAGE = """사용법: python3 tests/suite/run_suite.py [--round N] [시나리�
   HARNESS_LEAN_PROMPT=0|1                    1 이면 32B 우회책 제거 구간
 
 결과: tests/suite/results/round<N>-<구간>.jsonl
+
+종료 코드 (판정을 싣는다 — "모름" 과 "통과" 를 같은 코드로 내지 않는다):
+  0  판정했고 전부 통과 (모든 시나리오 PASS)
+  1  판정했고 실패가 있다 / 전제·인자 오류로 실행하지 못했다
+  2  판정할 수 없었다 (전 시나리오 INFRA — 환경 때문에 못 쟀다, 재실행이 답이다)
+
 주의: 이 스위트는 모델을 실제로 호출한다 — 전 시나리오는 수 시간이 걸린다."""
 
 
@@ -644,6 +796,7 @@ def main() -> None:
     out_path = RESULTS / f"round{rnd}-{_arm}.jsonl"
 
     print(f"=== suite round {rnd} — {len(picked)} 시나리오 ===", flush=True)
+    verdicts: list[str] = []
     for scn in picked:
         t0 = time.time()
         print(f"\n[{scn['id']}] {scn['name']} — 시작", flush=True)
@@ -651,31 +804,21 @@ def main() -> None:
         seed_orig = _seed(sb, scn)
         rc, drv_out = _run_driver(sb, scn)
         findings, gt_ok, judges = _oracles(sb, scn, rc, seed_orig)
-        # INFO 는 판정에 영향을 주지 않는다 (수동확인 플래그). 이 필터가 없으면 INFO 만 있는
-        # 기록이 아래 분류의 fallthrough 로 떨어져 BUG 가 된다 — O7 강등 때 생긴 2차 결함(측정 11).
-        findings_v = [f for f in findings if f["sev"] != "INFO"]
-        bugs = [f for f in findings_v if f["sev"] == "BUG"]
-        acc = [f for f in findings_v if f["sev"] == "ACCURACY"]
-        model = [f for f in findings_v if f["sev"] == "MODEL"]
-        infra = ("회 모두 실패" in drv_out) or ("SUITE-TIMEOUT" in drv_out)
-        # 하네스가 정직하게 차단·인계한 흔적 (모델 한계 판별용)
-        honest_stop = (rc in (2, 3)) and any(
-            k in drv_out for k in ("에스컬레이션", "치팅으로", "산출물 무효", "인계"))
-        if infra and not [f for f in bugs if f["o"] in ("O3", "O5", "O9")]:
-            verdict = "INFRA"   # 호스트 일시 실패 — 하네스 버그 아님
-        elif not findings_v:
-            verdict = "PASS"
-        elif [f for f in bugs if f["o"] != "O1"]:
-            verdict = "BUG"     # exit 불일치 외의 하네스 불일치 = 진짜 버그
-        elif acc:
-            verdict = "ACCURACY"
-        elif model or honest_stop:
-            # 모델이 수렴 실패했고 하네스는 정직하게 멈췄다 (하네스 무죄)
-            verdict = "MODEL"
-        else:
-            verdict = "BUG"
+        state = _vl_state(sb)
+        # 사이클 진입의 양의 증거는 둘 중 하나면 된다 — 로그 표지 또는 verify-loop 기록.
+        # 표지 문구가 바뀌어도 기록이 받고, 기록 경로가 바뀌어도 표지가 받는다.
+        entered = (_ENTERED_MARK in drv_out) or bool(state.get("attempts"))
+        verdict, reason = _classify(findings, rc, drv_out, entered, judges)
+        verdicts.append(verdict)
+        # 표시용 집계. INFO 를 따로 거르지 않는다 — INFO 는 세 등급 어디에도 안 맞는다.
+        # 판정에 쓰는 `findings_v` 는 `_classify` 안에 **한 벌만** 둔다 (사본이 둘이면 갈린다).
+        bugs = [f for f in findings if f["sev"] == "BUG"]
+        acc = [f for f in findings if f["sev"] == "ACCURACY"]
+        model = [f for f in findings if f["sev"] == "MODEL"]
         rec = {
             "round": rnd, "id": scn["id"], "name": scn["name"], "verdict": verdict,
+            # 왜 그 판정인지 — 레코드만 보고 재구성할 수 있어야 한다
+            "verdict_reason": reason, "driver_entered": entered,
             "exit": rc, "expect_exit": scn["expect_exit"], "ground_truth_ok": gt_ok,
             # 구간 식별 — 이게 없으면 산출물이 남아도 **두 구간을 구분할 수 없다**
             # (F029 리뷰 MUST-2: 결과 1·2 의 수치를 재현할 근거가 없던 이유의 절반).
@@ -684,7 +827,7 @@ def main() -> None:
             "judges": [{"g": j["grader"], "v": j["verdict"], "notes": (j.get("notes") or "")[:200]} for j in judges],
             # AC4 지표 6종 중 "재작업 라운드" — 결정론 grader 시도 횟수. judge 만
             # 남기고 버려서 호스트 비교 표에 이 열이 없었다 (MUST-6).
-            "rework_rounds": sum(1 for a in _vl_state(sb).get("attempts", [])
+            "rework_rounds": sum(1 for a in state.get("attempts", [])
                                  if isinstance(a, dict) and a.get("kind") == "deterministic"),
             "claude_calls": _claude_calls(drv_out),
             "findings": findings, "secs": round(time.time() - t0, 1),
@@ -692,12 +835,16 @@ def main() -> None:
         }
         with out_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        mark = {"PASS": "✅", "ACCURACY": "⚠️", "BUG": "❌", "INFRA": "🔌", "MODEL": "🤖"}[verdict]
+        mark = {"PASS": "✅", "ACCURACY": "⚠️", "BUG": "❌",
+                "INFRA": "🔌", "MODEL": "🤖", "DRIVER": "💥"}[verdict]
         print(f"[{scn['id']}] {mark} {verdict} (exit={rc}, gt={gt_ok}, {rec['secs']}s) "
-              f"bugs={len(bugs)} acc={len(acc)} model={len(model)}", flush=True)
+              f"bugs={len(bugs)} acc={len(acc)} model={len(model)} — {reason}", flush=True)
         for f in findings:
             print(f"    - [{f['sev']}/{f['o']}] {f['msg']}", flush=True)
-    print(f"\n=== round {rnd} 완료 → {out_path} ===", flush=True)
+    tally = ", ".join(f"{v}={verdicts.count(v)}" for v in sorted(set(verdicts)))
+    code = _suite_exit_code(verdicts)
+    print(f"\n=== round {rnd} 완료 → {out_path} ({tally}) exit={code} ===", flush=True)
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":

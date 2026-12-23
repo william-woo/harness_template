@@ -1009,6 +1009,296 @@ class VerifyLoopFourthReviewTest(unittest.TestCase):
                          "거부됐는데 이력이 지워졌다")
 
 
+class VerifyLoopItemPreservationTest(unittest.TestCase):
+    """F034 — 판정 **근거**가 루프 안에 남는가.
+
+    ADR-014 는 루프가 "재시도 상태를 코드화한다" 고 선언했는데, 재시도를 **유발한 근거**가
+    루프 밖에 있었다. `record` 는 건수(`--must 3 --should 6`)와 한 줄 요약(`--notes`)만
+    남기고, 그 요약은 개행이 공백이 되고 2000자에서 잘린다.
+
+    실측(이 리포의 `.claude/state/verify-loop/F020.json`): 3차 리뷰가 `must=3 should=6`
+    인데 `notes` 는 111자이고 MUST 3건의 제목만 들어 있다 — **SHOULD 6건은 한 글자도
+    남지 않았다**. 8차 라운드는 `notes` 가 "둘 다 이 세션에" 에서 끊긴다.
+
+    여기 있는 것은 그 구멍을 닫은 `--item` 의 계약이고, 기존 방어 3공간(이름·보존 상태·
+    전이)을 **신규 경로에도** 적용한 것이다.
+    """
+
+    #: `notes` 의 절단 한도. 항목 본문은 이 예산에 **묶이지 않는다** — 묶은 것이 결함이었다.
+    _NOTES_CAP = 2000
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / ".claude" / "rubrics").mkdir(parents=True)
+        (self.root / ".claude" / "rubrics" / "code-review.md").write_text("# rubric", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @property
+    def _state(self) -> Path:
+        return self.root / ".claude" / "state" / "verify-loop"
+
+    def rec(self, feature: str, grader: str, verdict: str, *extra):
+        return _run(self.root, _BIN, "record", feature, "--grader", grader,
+                    "--verdict", verdict, "--rubric", "code-review", *extra)
+
+    def loop(self, feature: str) -> dict:
+        return json.loads((self._state / f"{feature}.json").read_text(encoding="utf-8"))
+
+    def _write_attempt(self, feature: str, **keys) -> None:
+        """attempt 1건을 **직접** 쓴다 — CLI 로는 만들 수 없는 보존 상태를 재현한다."""
+        self._state.mkdir(parents=True, exist_ok=True)
+        attempt = {"n": 1, "grader": "reviewer", "kind": "judge", "verdict": "revision"}
+        attempt.update(keys)
+        (self._state / f"{feature}.json").write_text(
+            json.dumps({"attempts": [attempt]}, ensure_ascii=False), encoding="utf-8")
+
+    # ── AC1: 건수와 **별도로** 보존한다 ──────────────────────────────────
+    def test_항목_본문이_건수와_별도로_보존된다(self):
+        """`--must 3 --should 6` 옆에 그 6건이 **무엇이었는지**가 남아야 한다."""
+        bodies = [f"SHOULD-{i}: 본문 {i} — 어디가 왜 문제인지" for i in range(1, 7)]
+        args = []
+        for b in bodies:
+            args += ["--item", b]
+        self.rec("F600", "reviewer", "revision", "--must", "3", "--should", "6",
+                 "--notes", "3차 리뷰 요약", *args)
+        a = self.loop("F600")["attempts"][0]
+        self.assertEqual(a["should"], 6, "건수가 사라졌다 — 항목이 건수를 대체하면 안 된다")
+        self.assertEqual(a.get("items"), bodies,
+                         "항목 본문이 보존되지 않았다 — 건수만 남으면 재검토가 근거를 못 읽는다")
+        self.assertEqual(a["notes"], "3차 리뷰 요약", "한 줄 요약이 항목에 먹혔다")
+
+    def test_status_가_항목을_라운드별로_보여준다(self):
+        """라운드가 여럿이면 **어느 라운드의 항목인지**가 구별돼야 한다.
+
+        한 덩어리로 모아 찍으면 "3차의 SHOULD 6건" 을 복원할 수 없다 — 그게 이 기능이
+        없애려는 상태다.
+        """
+        self.rec("F601", "reviewer", "revision", "--item", "3차-MUST-1 본문")
+        self.rec("F601", "reviewer", "revision", "--item", "4차-MUST-1 본문")
+        out = _run(self.root, _BIN, "status", "F601").stdout
+        self.assertIn("3차-MUST-1 본문", out, "1라운드 항목이 status 에서 사라졌다")
+        self.assertIn("4차-MUST-1 본문", out, "2라운드 항목이 status 에서 사라졌다")
+        lines = out.splitlines()
+        where = {label: next(i for i, ln in enumerate(lines) if label in ln)
+                 for label in ("#1 reviewer", "3차-MUST-1", "#2 reviewer", "4차-MUST-1")}
+        self.assertLess(where["#1 reviewer"], where["3차-MUST-1"])
+        self.assertLess(where["3차-MUST-1"], where["#2 reviewer"],
+                        "1라운드 항목이 2라운드 아래로 밀렸다 — 라운드 귀속이 깨졌다")
+        self.assertLess(where["#2 reviewer"], where["4차-MUST-1"])
+
+    def test_항목_본문은_절단되지_않는다(self):
+        """**절단은 `notes` 에만** 적용된다 (AC1).
+
+        같은 record 안에서 `notes` 는 잘리고 항목은 안 잘리는 것을 한 번에 본다 —
+        한쪽만 보면 "둘 다 안 자름" 과 "둘 다 자름" 중 하나를 놓친다.
+        """
+        long_item = "항" * (self._NOTES_CAP * 3)
+        self.rec("F602", "reviewer", "revision",
+                 "--notes", "요" * (self._NOTES_CAP * 3), "--item", long_item)
+        a = self.loop("F602")["attempts"][0]
+        self.assertEqual(a["items"][0], long_item,
+                         f"항목 본문이 {len(a['items'][0])}자로 잘렸다 — "
+                         "한 줄 요약의 예산에 판정 근거를 밀어 넣은 것이 애초의 결함이다")
+        self.assertLessEqual(len(a["notes"]), self._NOTES_CAP + 100,
+                             "notes 절단이 사라졌다 — 100KB 요약이 그대로 저장된다")
+        self.assertIn(long_item, _run(self.root, _BIN, "status", "F602").stdout,
+                      "저장은 됐는데 status 가 잘라서 보여준다")
+
+    def test_항목의_개행이_공백으로_뭉개지지_않는다(self):
+        """항목 본문은 여러 줄인 것이 정상이다 — `notes` 와 반대 규율.
+
+        대신 이어지는 줄을 들여써서 다음 라운드와 섞이지 않게 한다 (자르지 않고 해결).
+        """
+        self.rec("F603", "reviewer", "revision", "--item", "첫째 줄\n둘째 줄\n셋째 줄",
+                 "--notes", "한 줄\n요약")
+        a = self.loop("F603")["attempts"][0]
+        self.assertEqual(a["items"][0], "첫째 줄\n둘째 줄\n셋째 줄",
+                         "항목의 개행이 공백으로 뭉개졌다")
+        self.assertNotIn("\n", a["notes"], "notes 의 한 줄 규율이 사라졌다")
+        out = _run(self.root, _BIN, "status", "F603").stdout
+        second = next(ln for ln in out.splitlines() if "둘째 줄" in ln)
+        self.assertTrue(second.startswith("          "),
+                        f"이어지는 줄이 들여써지지 않았다 — 다른 라운드와 섞인다: {second!r}")
+
+    # ── AC2 / 공간 ①(이름): 입력 소독 ──────────────────────────────────
+    def test_항목의_제어문자가_출력에_그대로_나가지_않는다(self):
+        """`notes` 에서 실측된 ANSI 주입 경로가 신규 필드에 다시 열리면 안 된다.
+
+        단, 개행·탭은 **남긴다** — 그것이 `notes` 와 다른 점이고, 지우면 위 테스트가 죽는다.
+        """
+        self.rec("F604", "reviewer", "revision",
+                 "--item", "위험\x1b[31m빨강\r덮어쓰기\t탭\n둘째줄")
+        item = self.loop("F604")["attempts"][0]["items"][0]
+        self.assertNotIn("\x1b", item, "ANSI escape 가 그대로 저장됐다")
+        self.assertNotIn("\r", item, "캐리지 리턴이 남아 출력 줄을 덮어쓸 수 있다")
+        self.assertIn("\t", item, "탭까지 지웠다 — 항목 본문의 들여쓰기가 사라진다")
+        self.assertIn("\n", item, "개행까지 지웠다 — notes 와 같아져 버린다")
+        self.assertNotIn("\x1b", _run(self.root, _BIN, "status", "F604").stdout)
+
+    def test_과다_길이_항목은_부작용_없이_거부된다(self):
+        """자르지 않는다면 **상한에서 거부**해야 한다 — 말없이 자르는 것이 애초의 결함이다.
+
+        경계 양쪽을 함께 건다. 거부만 보면 "항상 거부" 변이가, 수용만 보면 "상한 없음"
+        변이가 통과한다.
+        """
+        spec = importlib.util.spec_from_file_location("_vl_budget", _BIN)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        budget = mod._ITEMS_BUDGET
+
+        res = self.rec("F605", "reviewer", "revision", "--item", "가" * (budget + 1))
+        self.assertNotEqual(res.returncode, 0, "상한을 넘는 항목이 그대로 저장됐다")
+        self.assertFalse((self._state / "F605.json").exists(),
+                         "거부했는데 상태 파일이 생겼다 — 부작용이 검증보다 앞섰다")
+        self.assertIn(str(budget), res.stdout + res.stderr, "상한이 얼마인지 말하지 않는다")
+
+        res = self.rec("F606", "reviewer", "revision", "--item", "가" * budget)
+        self.assertEqual(res.returncode, 0, f"경계값이 거부됐다 (off-by-one): {res.stdout}")
+        self.assertEqual(len(self.loop("F606")["attempts"][0]["items"][0]), budget)
+
+        # 상한은 attempt **총량**이다 — 항목을 쪼개 우회할 수 없다
+        half = "가" * (budget // 2 + 1)
+        self.assertNotEqual(
+            self.rec("F607", "reviewer", "revision", "--item", half, "--item", half).returncode,
+            0, "항목을 둘로 쪼개면 상한을 넘겼다")
+
+    # ── AC2 / 공간 ②(보존 상태): 손상된 보존이 거짓말하지 않는다 ────────
+    def test_읽기_실패를_항목_없음으로_읽지_않는다(self):
+        """**이 AC 의 핵심.** 읽기 실패를 조용한 0건으로 읽으면 에스컬레이션 재검토가
+        **빈 근거 위에서** 돈다 — 아무도 거짓말하지 않았는데 결과가 거짓이다.
+
+        그래서 "항목이 원래 없다"(키 자체가 없는 옛 파일)와 "보존이 깨졌다"(비문자열·
+        비리스트)를 **다른 출력**으로 구별한다.
+        """
+        self._write_attempt("F610")                                   # 항목 필드 **없음**
+        quiet = _run(self.root, _BIN, "status", "F610").stdout
+        self.assertNotIn("읽을 수 없는", quiet,
+                         "항목이 원래 없는 옛 기록에 손상 경고를 띄웠다 — 늘 울리는 경보는 꺼진다")
+
+        for label, broken, expect in (
+                ("비문자열 섞임", ["살아있는 항목", 7, None, {"x": 1}], 3),
+                ("전부 비문자열", [1, 2], 2),
+                ("리스트가 아님", "문자열이지 리스트가 아니다", 1),
+                ("숫자", 7, 1),
+                ("null", None, 1)):
+            with self.subTest(case=label):
+                self._write_attempt(f"F611{len(label)}{expect}", items=broken)
+                out = _run(self.root, _BIN, "status", f"F611{len(label)}{expect}").stdout
+                self.assertIn("읽을 수 없는 항목", out,
+                              f"{label}: 보존 실패가 '항목 없음' 과 같은 출력이 됐다 — "
+                              "재검토가 근거가 없다는 사실조차 모른다")
+                self.assertIn(f"{expect}건", out, f"{label}: 유실 건수가 틀렸다: {out}")
+        # 읽을 수 있는 것은 **살린다** — 전부 버리면 손상 1건에 라운드 전체가 사라진다
+        self._write_attempt("F612", items=["살아있는 항목", 7])
+        self.assertIn("살아있는 항목", _run(self.root, _BIN, "status", "F612").stdout)
+
+    def test_유실_사실이_정리_저장_뒤에도_남는다(self):
+        """정리된 내용을 저장하고 나면 **셀 것이 없어진다** — 그때 경고가 사라지면,
+        손상은 다음 `record` 한 번에 '원래 없음' 으로 둔갑한다.
+        """
+        self._write_attempt("F613", items=["살아있는 항목", 7, None])
+        self.assertEqual(self.rec("F613", "lint", "pass").returncode, 0)
+        a = self.loop("F613")["attempts"][0]
+        self.assertEqual(a.get("items"), ["살아있는 항목"])
+        self.assertEqual(a.get("items_unreadable"), 2, "정리 저장이 유실 사실을 지웠다")
+        self.assertIn("읽을 수 없는 항목 2건",
+                      _run(self.root, _BIN, "status", "F613").stdout)
+
+    def test_손상된_보존_항목이_영구_wedge_가_되지_않는다(self):
+        """손상 1건에 그 feature 의 루프가 되살아나지 못하면 보존이 보존이 아니다.
+
+        2회차까지 본다 — 1회차만 보면 "매번 같은 자리에서 죽는" 영구 wedge 가 안 드러난다
+        (`revision_count: "3"` 때 겪은 그 형태).
+        """
+        poisons = {"nonlist": "x", "nested": [["a"], {"b": 1}], "deep": [[[[["a"]]]]],
+                   "bignum": 10 ** 40, "marker-str": None, "marker-bool": None}
+        for label, broken in poisons.items():
+            with self.subTest(poison=label):
+                fid = f"F62{abs(hash(label)) % 90 + 10}"
+                extra = {"items": broken}
+                if label == "marker-str":
+                    extra = {"items": ["ok"], "items_unreadable": "많음"}
+                if label == "marker-bool":
+                    extra = {"items": ["ok"], "items_unreadable": True}
+                self._write_attempt(fid, **extra)
+                for round_n in (1, 2):
+                    res = self.rec(fid, "reviewer", "revision")
+                    self.assertEqual(res.returncode, 0,
+                                     f"{label} {round_n}회차에 죽었다: {res.stdout}{res.stderr}")
+                    self.assertNotIn("Traceback", res.stderr)
+                self.assertEqual(_run(self.root, _BIN, "list").returncode, 0,
+                                 f"{label} 가 목록 전체를 죽였다")
+
+    # ── AC2 / 공간 ③(전이): 파생은 항목을 보지 않는다 ──────────────────
+    def test_항목은_파생_상태를_바꾸지_않는다(self):
+        """보존은 **기록**이지 판정이 아니다. 항목이 파생에 새면 ADR-024 가 분리해 둔
+        차원이 다시 접힌다 — 근거를 많이 적을수록 상태가 바뀌는 도구가 된다.
+        """
+        history = [("reviewer", "revision"), ("lint", "fail"), ("reviewer", "revision")]
+        for grader, verdict in history:
+            self.rec("F630", grader, verdict)
+            self.rec("F631", grader, verdict, "--item", "항목 본문", "--item", "또 하나")
+        plain, with_items = self.loop("F630"), self.loop("F631")
+        keys = ("status", "revision_count", "budget_exhausted", "gates_passed", "gates_broken")
+        self.assertEqual({k: plain[k] for k in keys}, {k: with_items[k] for k in keys},
+                         "항목 보존이 파생 상태를 움직였다")
+        self.assertTrue(all(a.get("items") for a in with_items["attempts"]),
+                        "전제가 깨졌다 — 항목이 저장되지 않은 비교다")
+
+    # ── AC3: 항목 필드가 없는 **실제** 옛 루프 ──────────────────────────
+    def test_항목_필드가_없는_구_상태_파일이_회귀_없이_동작한다(self):
+        """합성이 아니라 **리포에 실존하는** F019~F033 루프로 확인한다 (AC3).
+
+        합성 입력만 쓰면 "내가 상상한 옛 파일" 을 검사하게 된다. 실제 파일에는 손으로
+        고친 흔적·architect 왕복·14 라운드가 들어 있다.
+        """
+        real = Path(__file__).resolve().parent.parent / ".claude" / "state" / "verify-loop"
+        olds = sorted(p for p in real.glob("*.json")) if real.is_dir() else []
+        if not olds:
+            self.skipTest("구 상태 파일이 없는 배치 (런타임 상태는 gitignore 다)")
+        self._state.mkdir(parents=True, exist_ok=True)
+        for src in olds:                      # 원본은 건드리지 않는다 — 사본으로 태운다
+            (self._state / src.name).write_text(src.read_text(encoding="utf-8"),
+                                                encoding="utf-8")
+        res = _run(self.root, _BIN, "list")
+        self.assertEqual(res.returncode, 0, f"구 파일에서 list 가 죽었다: {res.stderr[:300]}")
+        self.assertNotIn("읽을 수 없는 항목", res.stdout,
+                         "항목 필드가 **원래 없는** 구 루프를 보존 실패로 읽었다 — "
+                         "'없음' 과 '깨짐' 의 구별이 반대로 걸렸다")
+        for src in olds:
+            fid = src.stem
+            with self.subTest(feature=fid):
+                before = json.loads(src.read_text(encoding="utf-8"))
+                self.assertEqual(_run(self.root, _BIN, "status", fid).returncode, 0)
+                for round_n in (1, 2):
+                    res = self.rec(fid, "test", "revision")
+                    self.assertEqual(res.returncode, 0,
+                                     f"{fid} {round_n}회차 record 가 죽었다: {res.stderr[:200]}")
+                after = self.loop(fid)
+                self.assertEqual(len(after["attempts"]), len(before["attempts"]) + 2,
+                                 "구 이력이 유실되거나 늘어났다")
+                self.assertTrue(all("items" not in a and "items_unreadable" not in a
+                                    for a in after["attempts"][:len(before["attempts"])]),
+                                "항목이 없던 구 기록에 필드가 생겼다")
+
+    # ── 문서 ↔ 코드 ────────────────────────────────────────────────────
+    def test_문서가_항목_보존을_가르친다(self):
+        """`--item` 을 모르면 아무도 안 쓴다 — 기제가 있어도 불리지 않으면 없는 것과 같다.
+
+        그리고 문서가 가르치는 플래그가 argparse 에 거부되면 그 안내는 거짓이다
+        (`HandoffGateWiringTest` 와 같은 모양).
+        """
+        doc = (Path(__file__).resolve().parent.parent
+               / ".claude" / "commands" / "verify-loop.md")
+        text = doc.read_text(encoding="utf-8")
+        self.assertIn("--item", text, "문서가 항목 보존을 가르치지 않는다")
+        help_out = _run(self.root, _BIN, "record", "--help").stdout
+        self.assertIn("--item", help_out, "문서가 가르치는 플래그를 CLI 가 받지 않는다")
+
+
 class EscalationEnforcementSiteTest(unittest.TestCase):
     """집행 **지점의 공간**을 고정한다 — 인스턴스가 아니라 (F020 AC3, ADR-024 결정 8).
 

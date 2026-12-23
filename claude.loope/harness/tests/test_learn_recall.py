@@ -265,6 +265,305 @@ class HookWiringTest(_Base):
         self.assertIn("읽지 못했다", res.stderr)
 
 
+class ContradictionCoverageTest(_Base):
+    """주제당 **한 쌍**이 아니라 **교차 쌍 전수**를 본다 (AC5).
+
+    전 판은 `negs[0]`/`poss[0]` 한 쌍만 보고했다. 해소 경로가 생기기 전에는 CONCERN 이
+    어쨌든 남아 있었지만, 경로가 생긴 뒤로는 **그 한 쌍의 면죄부가 주제 전체의
+    면죄부**가 됐다 — 기능을 더하다 게이트를 껐다.
+    """
+
+    _TOPIC = "widgetcache"
+    _NEG_TWO = {"ts": "2026-01-01T12:00:00+09:00", "type": "pitfall", "key": "neg-two",
+                "insight": "widgetcache 는 절대 쓰면 안 된다. 금지다.", "confidence": 9}
+
+    def test_resolving_one_pair_does_not_absolve_the_other(self):
+        """변이: 주제당 첫 쌍만 보도록 되돌리면 이 테스트가 깨진다."""
+        self.write_corpus([_NEG, self._NEG_TWO, _POS])
+        before = self.lint_learn().stdout
+        self.assertIn("neg-one", before)
+        self.assertIn("neg-two", before)
+
+        res = _run(self.root, "resolve", "neg-one", "pos-one", "--reason", "문맥이 다르다")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        after = self.lint_learn().stdout
+        self.assertIn("모순 해소됨", after)
+        # 해소한 것은 한 쌍뿐이다 — 나머지 쌍은 **여전히 보고돼야 한다**
+        self.assertIn("| CONCERN |", after)
+        self.assertIn("neg-two", after)
+        self.assertNotIn("| PASS |", after)
+
+    def test_every_cross_pair_is_either_reported_or_resolved(self):
+        """보고 + 해소 = 교차 쌍 전수. 둘 다 아닌 쌍은 **아무도 본 적이 없다**."""
+        self.write_corpus([_NEG, self._NEG_TWO, _POS])
+        _run(self.root, "resolve", "neg-one", "pos-one", "--reason", "문맥이 다르다")
+        out = self.lint_learn().stdout
+        reported = out.count("모순 가능성")
+        resolved = out.count("모순 해소됨")
+        self.assertIn(f"교차쌍 {reported + resolved}건", out)
+        self.assertEqual(reported + resolved, 2)
+
+    def test_pair_selection_is_deterministic(self):
+        """set 순서로 첫 쌍을 고르면 실행마다 다른 쌍이 보고된다 (PYTHONHASHSEED)."""
+        self.write_corpus([_NEG, self._NEG_TWO, _POS, _TARGET])
+        runs = {self.lint_learn().stdout for _ in range(4)}
+        self.assertEqual(len(runs), 1, "같은 입력에 서로 다른 출력이 나왔다")
+
+
+class ClauseSentimentTest(_Base):
+    """극성은 **절**에 붙고, 본문은 **두 세대 스키마**를 읽고, 분할기는 식별자를 쪼개지 않는다."""
+
+    def test_new_schema_contradiction_is_caught(self):
+        """변이: `_learn_text` 를 `insight` 전용으로 되돌리면 이 테스트가 깨진다."""
+        self.write_corpus([
+            {"ts": "2026-10-01T00:00:00+09:00", "type": "pitfall", "id": "ng-neg",
+             "title": "신세대 스키마 1", "body": "zarkwidget 는 절대 사용 금지다."},
+            {"ts": "2026-10-02T00:00:00+09:00", "type": "pattern", "id": "ng-pos",
+             "title": "신세대 스키마 2", "body": "zarkwidget 를 사용해야 한다."},
+        ])
+        out = self.lint_learn().stdout
+        self.assertIn("| CONCERN |", out)
+        self.assertIn("zarkwidget", out)
+        self.assertIn("ng-neg", out)
+        self.assertIn("ng-pos", out)
+
+    def test_unrelated_clause_is_not_tainted_by_the_ban_clause(self):
+        """변이: 극성을 글 전체에 붙이면 이 테스트가 깨진다.
+
+        한 글 안에서 `금지` 절과 **무관한 절**의 주제어(`위젯캐시`)는 부정으로 물들지
+        않는다. 전 판은 글에 `금지` 가 한 번 나오면 그 글의 **모든** 주제어를 neg 로
+        만들었고, 20건 중 다수가 그렇게 만들어진 가짜였다.
+        """
+        self.write_corpus([
+            {"ts": "2026-02-01T00:00:00+09:00", "type": "pitfall", "key": "mixed-one",
+             "insight": "플러그보드 사용 금지다. 위젯캐시 구현은 별도 모듈에 둔다."},
+            {"ts": "2026-02-02T00:00:00+09:00", "type": "pattern", "key": "pos-widget",
+             "insight": "위젯캐시 를 사용해야 한다."},
+        ])
+        out = self.lint_learn().stdout
+        self.assertNotIn("| CONCERN |", out)
+        self.assertNotIn("위젯캐시", out)
+        self.assertIn("| PASS |", out)
+
+    def test_dotted_identifier_contradiction_is_caught(self):
+        """변이: 분할기를 `[.!?\\n]+` 로 되돌리면 이 테스트가 깨진다.
+
+        `verify_loop.py` 의 점에서 자르면 식별자가 극성 키워드와 **다른 절**로
+        떨어져 나가 그 모순이 영영 보고되지 않는다 (실제 말뭉치의 문장부호 중
+        1/4 가 토큰 내부다).
+        """
+        self.write_corpus([
+            {"ts": "2026-03-01T00:00:00+09:00", "type": "pitfall", "key": "dot-neg",
+             "insight": "verify_loop.py 는 직접 호출 금지다."},
+            {"ts": "2026-03-02T00:00:00+09:00", "type": "pattern", "key": "dot-pos",
+             "insight": "verify_loop.py 를 직접 사용해야 한다."},
+        ])
+        out = self.lint_learn().stdout
+        self.assertIn("| CONCERN |", out)
+        self.assertIn("verify_loop.py", out)
+
+
+class ReadFailureEnumerationTest(_Base):
+    """읽기 실패의 **입력을 열거해서** 닫는다 (AC2·AC3).
+
+    전 판은 `except OSError` 로만 막아서 **디코드 실패**(`UnicodeDecodeError` 는
+    `ValueError` 계열)를 놓쳤고, 그 입력에서는 트레이스백으로 죽어 `corpus_error`
+    이벤트조차 남지 않았다. 해소 기록 쪽은 **비객체 줄**을 보지 않아 AttributeError
+    로 죽었고, `check_learn` 의 포괄 `except` 가 그것을 INFO 한 줄로 삼켜
+    **CONCERN 0 · PASS 0** 이 됐다 — 모순이 재보고되지도, 통과가 선언되지도 않는
+    판정 부재가 초록처럼 보였다.
+    """
+
+    def _break_corpus(self, kind):
+        if kind == "파일 없음":
+            self.learn.unlink()
+        elif kind == "OSError":
+            self.learn.unlink()
+            self.learn.mkdir()          # 디렉토리를 읽으면 IsADirectoryError
+        elif kind == "디코드 실패":
+            self.learn.write_bytes(b'{"key": "a", "insight": "\xff\xfe"}\n')
+        elif kind == "JSON 오류":
+            with self.learn.open("a", encoding="utf-8") as handle:
+                handle.write("{이건 JSON 이 아니다\n")
+        elif kind == "비객체":
+            with self.learn.open("a", encoding="utf-8") as handle:
+                handle.write("[1, 2]\n")
+        else:
+            raise AssertionError(kind)
+
+    def test_corpus_read_failures_are_enumerated(self):
+        expected = {
+            "파일 없음": (2, "no_corpus"),
+            "OSError": (1, "corpus_error"),
+            "디코드 실패": (1, "corpus_error"),
+            "JSON 오류": (1, "corpus_error"),
+            "비객체": (1, "corpus_error"),
+        }
+        for kind, (code, outcome) in expected.items():
+            with self.subTest(input=kind):
+                self.setUp()
+                self._break_corpus(kind)
+                res = _run(self.root, "recall", "zarquon 플러그보드 범위")
+                self.assertEqual(res.returncode, code, res.stdout + res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+                event = self.events()[-1]
+                self.assertEqual(event["outcome"], outcome)
+                self.assertEqual(event["returned"], 0)
+                self.assertNotIn("zarquon-gate", res.stdout)
+
+    def test_corpus_accepts_entries_without_key_or_body(self):
+        """열거의 나머지 칸 — 말뭉치에 '형식 오류' 는 **없다**. 그것이 설계다.
+
+        key 도 body 도 없는 객체는 거부가 아니라 **빈 문서**로 들어온다 (점수 0 이라
+        순위에 오르지 않는다). 거부하면 과거 줄 하나가 전체 인출을 영영 막는다.
+        """
+        self.write_corpus([_TARGET, {"ts": "2026-01-04T00:00:00+09:00"}])
+        res = _run(self.root, "recall", "zarquon 플러그보드 범위")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.events()[-1]["outcome"], "hit")
+
+    def _break_resolutions(self, kind):
+        if kind == "OSError":
+            self.resolutions.mkdir()
+        elif kind == "디코드 실패":
+            self.resolutions.write_bytes(b'\xff\xfe\n')
+        elif kind == "JSON 오류":
+            self.resolutions.write_text("{깨진 줄\n", encoding="utf-8")
+        elif kind == "비객체":
+            self.resolutions.write_text("[1, 2]\n", encoding="utf-8")
+        elif kind == "형식 오류":
+            self.resolutions.write_text(
+                json.dumps({"pair": ["neg-one"], "reason": "x"}) + "\n",
+                encoding="utf-8")
+        else:
+            raise AssertionError(kind)
+
+    def test_resolution_read_failures_grant_nothing_and_say_so(self):
+        for kind in ("OSError", "디코드 실패", "JSON 오류", "비객체", "형식 오류"):
+            with self.subTest(input=kind):
+                self.setUp()
+                _run(self.root, "resolve", "neg-one", "pos-one", "--reason", "문맥")
+                self.resolutions.unlink()
+                self._break_resolutions(kind)
+
+                listing = _run(self.root, "resolutions")
+                self.assertEqual(listing.returncode, 1, listing.stdout + listing.stderr)
+                self.assertNotIn("Traceback", listing.stderr)
+
+                out = self.lint_learn().stdout
+                self.assertIn("어떤 해소도 인정하지 않는다", out)
+                # 면죄부가 무효면 **모순이 다시 보고돼야** 한다 — INFO 한 줄로 끝나면
+                # CONCERN 도 PASS 도 없는 '판정 부재' 가 된다
+                self.assertIn("모순 가능성", out)
+                self.assertNotIn("| PASS |", out)
+
+    def test_missing_resolutions_file_is_not_an_error(self):
+        """열거의 첫 칸 — 파일 없음은 실패가 아니라 '해소 0건' 이다."""
+        self.assertFalse(self.resolutions.exists())
+        listing = _run(self.root, "resolutions")
+        self.assertEqual(listing.returncode, 0, listing.stdout + listing.stderr)
+        out = self.lint_learn().stdout
+        self.assertNotIn("어떤 해소도 인정하지 않는다", out)
+        self.assertIn("모순 가능성", out)
+
+
+class GitFixtureHookTest(_Base):
+    """훅의 '여는 순간' 술어를 **git 리포**로 고정한다 (AC1).
+
+    비-git tmp 에서는 `prev` 가 늘 비어 있어 '이미 in-progress → 침묵' 분기에
+    **한 번도 도달하지 않는다**. 그래서 "in-progress 면 항상 발화" 변이가 생존했다.
+    실트리는 git 이고 비교 기준은 `HEAD` 다 — 그 사실을 여기서 잠근다.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.root.resolve()
+        self.learn = self.root / ".claude/state/learnings.jsonl"
+        self.analytics = self.root / ".claude/state/analytics.jsonl"
+        self.resolutions = self.root / ".claude/state/learn-resolutions.jsonl"
+        self.features = self.root / "feature_list.json"
+        self._git("init", "-q", "-b", "main")
+        self._git("config", "user.email", "t@example.invalid")
+        self._git("config", "user.name", "test")
+
+    def _git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args],
+                              capture_output=True, text=True, timeout=120)
+
+    def _feature(self, fid, status):
+        return {"id": fid, "status": status, "passes": False,
+                "title": "게이트가 범위를 못 구하면", "scope": ["플러그보드"],
+                "acceptance_criteria": ["zarquon 이 0 으로 읽히지 않는다"]}
+
+    def _write(self, features):
+        self.features.write_text(json.dumps(features, ensure_ascii=False),
+                                 encoding="utf-8")
+
+    def _commit(self, features):
+        self._write(features)
+        self._git("add", "feature_list.json")
+        self._git("commit", "-q", "-m", "fixture")
+
+    def _fire(self):
+        payload = json.dumps({"tool_input": {"file_path": str(self.features)}})
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)}
+        return subprocess.run(["bash", str(self.root / _HOOK_REL)],
+                              input=payload, capture_output=True, text=True,
+                              env=env, cwd=str(self.root), timeout=120)
+
+    def _recalls(self):
+        return [e for e in self.events() if e.get("event") == "learn_recall"]
+
+    def test_head_todo_opens_and_fires(self):
+        self._commit([self._feature("F001", "todo")])
+        self._write([self._feature("F001", "in-progress")])
+        res = self._fire()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("zarquon-gate", res.stderr)
+        self.assertEqual([e["feature_id"] for e in self._recalls()], ["F001"])
+
+    def test_head_already_in_progress_stays_silent(self):
+        """변이: '전이' 술어를 빼고 in-progress 면 항상 발화하면 이 테스트가 깨진다."""
+        self._commit([self._feature("F001", "in-progress")])
+        self._write([self._feature("F001", "in-progress")])
+        res = self._fire()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertNotIn("learn-recall", res.stderr)
+        self.assertEqual(self._recalls(), [])
+
+    def test_only_the_newly_opened_feature_fires(self):
+        self._commit([self._feature("F001", "in-progress"),
+                      self._feature("F002", "todo")])
+        self._write([self._feature("F001", "in-progress"),
+                     self._feature("F002", "in-progress")])
+        res = self._fire()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual([e["feature_id"] for e in self._recalls()], ["F002"])
+
+    def test_uncommitted_rewrite_fires_again_until_committed(self):
+        """문서가 주장하는 **그대로**를 잠근다 — 기준은 직전 편집이 아니라 `HEAD` 다.
+
+        훅은 `git show HEAD:…` 말고 과거를 기억하지 않는다. 그래서 커밋 전에는 같은
+        전이가 다시 울리고, 커밋 뒤에는 침묵한다. ADR-030 결정 2 와 훅 주석이 이
+        셋째 줄을 빠뜨려 '재개할 때는 울리지 않는다' 가 커밋 뒤에만 참이었다.
+        """
+        self._commit([self._feature("F001", "todo")])
+        self._write([self._feature("F001", "in-progress")])
+        self._fire()
+        self.assertEqual(len(self._recalls()), 1)
+
+        self._write([self._feature("F001", "in-progress")])   # 커밋 전 재기록
+        self._fire()
+        self.assertEqual(len(self._recalls()), 2, "커밋 전에는 다시 운다")
+
+        self._git("add", "feature_list.json")
+        self._git("commit", "-q", "-m", "open F001")
+        self._write([self._feature("F001", "in-progress")])
+        self._fire()
+        self.assertEqual(len(self._recalls()), 2, "커밋 뒤에는 침묵한다")
+
+
 _MEASUREMENTS = _REPO / "docs" / "measurements"
 
 

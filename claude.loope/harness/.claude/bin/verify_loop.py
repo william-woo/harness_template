@@ -36,10 +36,26 @@ LangChain "loop engineering" 의 Loop 2(Verification Loop)를 하네스에 이�
 **신뢰하지 않는다** — 읽을 때마다 이력에서 다시 계산한다. 그래서 상태 파일을 손으로 고쳐도
 다음 `record` 가 바로잡는다.
 
+## 건수와 **항목 본문**은 다른 것이다 (F034)
+
+`--must 3 --should 6` 은 **몇 건인지**만 남긴다. 무엇이었는지는 `--notes` 에 섞여 들어가는데,
+`notes` 는 한 줄 요약이라 개행이 공백이 되고 2000자에서 잘린다. 그래서 F020 재검토 때
+3차 리뷰의 SHOULD 6건·CONSIDER 6건 중 **어느 것도 기록에서 복원되지 않았다** — 루프가
+"재시도 상태를 코드화한다"(ADR-014) 고 선언했는데 정작 재시도를 유발한 근거가 루프 밖에 있었다.
+
+`--item` 은 항목 본문을 **건수와 별도로** 보존한다. 절단은 `notes` 에만 적용되고
+항목 본문에는 적용되지 않는다 — 개행도 그대로 남는다 (한 줄 요약이 아니기 때문이다).
+대신 attempt 하나의 항목 **총량**에 상한이 있고, 넘으면 **부작용 없이 거부**한다.
+말없이 잘라 두면 다음 사람은 잘렸다는 사실조차 모른다.
+
 사용법:
   python3 .claude/bin/verify_loop.py start F001 --rubric code-review
   python3 .claude/bin/verify_loop.py record F001 --grader lint --verdict pass
   python3 .claude/bin/verify_loop.py record F001 --grader reviewer --verdict revision --must 1 --should 2 --notes "docstring 누락"
+  python3 .claude/bin/verify_loop.py record F001 --grader reviewer --verdict revision \
+      --must 1 --should 1 \
+      --item "MUST-1: _derive 가 미기록 게이트를 통과로 읽는다 (verify_loop.py:210)" \
+      --item "SHOULD-1: notes 절단 경계에 테스트가 없다"
   python3 .claude/bin/verify_loop.py record F001 --grader reviewer --verdict pass
   python3 .claude/bin/verify_loop.py record F001 --grader architect --verdict pass --notes "범위 축소 결정"  # 에스컬레이션 해제
   python3 .claude/bin/verify_loop.py status F001
@@ -114,6 +130,18 @@ _VERDICTS = ("pass", "revision", "fail")
 # `_derive` 도 grader·verdict 를 읽으므로 같은 필터가 파생 입력까지 보장한다.
 _REQUIRED_ATTEMPT_KEYS = {"n", "grader", "kind", "verdict"}
 
+#: attempt 하나가 보존할 수 있는 항목 본문의 **총 문자수** (F034).
+#:
+#: 상한이 필요한 이유는 `notes` 때와 같다 — 100KB 짜리 입력이 그대로 저장되면 `list` 가
+#: 통째로 읽을 수 없게 된다. 처분이 **절단이 아니라 거부**인 이유는 다르다: 항목 본문은
+#: 재검토가 읽을 **근거**이고, 말없이 자르면 다음 사람은 잘렸다는 사실조차 모른다
+#: (`notes` 로 그 일이 실제로 일어났다 — 그것이 이 기능의 존재 이유다).
+#: 거부는 부작용이 없고 이유를 말하므로, 리뷰어가 나눠 적으면 그대로 다 남는다.
+#:
+#: 40000 자는 실측 기준 **한 라운드가 닿을 수 없는 값**이다 — F020 루프 파일 전체(14 라운드)가
+#: 12KB 다. 즉 정상 사용에서는 이 경계가 보이지 않는다.
+_ITEMS_BUDGET = 40000
+
 
 def _now() -> str:
     """UTC ISO 타임스탬프."""
@@ -160,6 +188,70 @@ def _safe_name(value: str, what: str) -> str:
 def _loop_path(feature: str) -> Path:
     """feature 의 루프 상태 파일 경로."""
     return _STATE / f"{_safe_name(feature, 'feature id')}.json"
+
+
+def _clean_item(text: str) -> str:
+    """항목 본문에서 **터미널 제어문자만** 지운다 — 개행·탭은 남긴다 (F034).
+
+    `notes` 는 개행까지 공백으로 바꾼다. 한 줄 요약이라 여러 줄로 번지면 다른 판정 항목과
+    구분이 안 되기 때문이다. 항목 본문은 반대다 — 여러 줄인 것이 정상이고, `_print_loop`
+    가 이어지는 줄을 들여쓰기로 묶으므로 섞이지 않는다.
+
+    남기는 것은 `\\t`(09)·`\\n`(0a) 둘뿐이다. `\\r`(0d)·ESC(1b)는 지운다 — 캐리지 리턴은
+    출력된 줄을 덮어쓸 수 있고 ESC 는 ANSI 주입이다 (`notes` 에서 실측된 경로).
+    """
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", text)
+
+
+def _normalize_items(attempt: dict) -> dict:
+    """attempt 의 보존 항목을 **읽을 수 있는 것만** 남기고, 읽지 못한 수를 따로 적는다.
+
+    읽기 실패를 조용한 0건으로 읽으면 에스컬레이션 재검토가 **빈 근거 위에서** 돈다 —
+    이 리포가 반복해 고쳐 온 "모르는 것을 괜찮음으로 읽는" 결함이다. 그래서
+    "항목이 원래 없다"(키 자체가 없는 옛 파일)와 "보존이 깨졌다"(비문자열·비리스트)를
+    **다른 사실로** 남긴다.
+
+    `items_unreadable` 은 **단조**다 — 정리된 내용을 저장하고 나면 다음 읽기에서는 셀
+    것이 없으므로, 이미 기록된 수를 함께 본다. 올려 적는 위조는 더 의심스러워질 뿐이라
+    안전한 방향이고, 내려 적는 위조는 `max` 가 막는다.
+    """
+    raw = attempt.get("items")
+    if isinstance(raw, list):
+        good = [c for c in (_clean_item(x) for x in raw if isinstance(x, str)) if c.strip()]
+        lost = sum(1 for x in raw if not isinstance(x, str))
+    else:
+        # 리스트가 아니다 — 몇 건이었는지 알 수 없다. 0 으로 적으면 "원래 없음" 과
+        # 구별되지 않으므로 **최소 1건 유실**로 적는다 (모르는 것을 0 으로 읽지 않는다).
+        # `items` 키 자체가 없는 경우만 0 이다 — 그때는 아래 `prior` 가 사실을 쥐고 있다.
+        good, lost = [], 0 if "items" not in attempt else 1
+    prior = attempt.get("items_unreadable")
+    lost = max(lost, prior if isinstance(prior, int) and not isinstance(prior, bool) else 0)
+    if good:
+        attempt["items"] = good
+    else:
+        attempt.pop("items", None)
+    if lost:
+        attempt["items_unreadable"] = lost
+    else:
+        attempt.pop("items_unreadable", None)
+    return attempt
+
+
+def _collect_items(args) -> tuple:
+    """`--item` 입력을 정리한다 → `(항목 목록, 거부 사유 or None)`.
+
+    순수 함수다 — 검증(`cmd_record`)과 기록(`_record_locked`) 두 곳이 같은 답을 봐야 한다.
+    한쪽에만 두면 "검증한 것" 과 "저장한 것" 이 갈린다 (이 파일이 `_safe_name` 으로 한 번
+    겪은 일이다 — 검증은 feature 에만 걸려 있었다).
+    """
+    items = [c for c in (_clean_item(x) for x in (getattr(args, "item", None) or []))
+             if c.strip()]
+    total = sum(len(x) for x in items)
+    if total > _ITEMS_BUDGET:
+        return [], (f"항목 본문 총 {total}자 > 상한 {_ITEMS_BUDGET}자 — 기록하지 않았다.\n"
+                    "  항목 본문은 절단하지 않는다(그게 이 필드의 존재 이유다). "
+                    "라운드를 나눠 기록하거나 본문을 줄여라.")
+    return items, None
 
 
 def _derive(attempts: list, threshold: int) -> dict:
@@ -300,7 +392,7 @@ def _read_loop(path: Path) -> dict | None:
         data["rubric"] = "code-review"
     # attempt 원소도 소비 지점(`_print_loop` 의 `a['n']`)이 직접 첨자한다 — 필수 키가
     # 없는 원소 하나에 `list` 가 통째로 죽었다. dict 여부만으로는 부족하다.
-    data["attempts"] = [a for a in data["attempts"]
+    data["attempts"] = [_normalize_items(a) for a in data["attempts"]
                         if isinstance(a, dict) and _REQUIRED_ATTEMPT_KEYS <= a.keys()]
     # 저장된 `status`·`revision_count`·`gates_*` 는 **읽지 않는다** — 이력에서 다시 센다.
     # 그래서 `revision_count: "3"` 같은 타입 오염이 방어 대상이 아니라 아예 없는 상태가 된다
@@ -425,6 +517,12 @@ def cmd_record(args) -> int:
         if val is not None and val < 0:
             print(f"[verify-loop] ❌ {label} 는 0 이상이어야 합니다: {val}")
             return 1
+    # 항목 상한도 **부작용 앞**에서 본다 — 자동 start 가 먼저 돌면 거부해 놓고 빈 상태
+    # 파일만 남는다 (`--verdict bogus` 에서 실측된 그 경로).
+    _, item_error = _collect_items(args)
+    if item_error:
+        print(f"[verify-loop] ❌ {item_error}")
+        return 1
     if args.grader not in _DETERMINISTIC | _JUDGE | _ESCALATION_HANDLER:
         # 예전엔 경고만 하고 **judge 로 기록**했다. judge 의 pass 는 루프를 통과시키므로
         # `--grader Lint`(대소문자)·`lnt`(오타) 하나로 게이트를 건너뛸 수 있었다.
@@ -523,8 +621,14 @@ def _record_locked(args, feature: str) -> int:
         # ANSI escape 주입이 가능했고, 100KB notes 가 그대로 저장됐다.
         # 개행·탭도 공백으로 — notes 는 한 줄 요약이고, `status` 출력이 여러 줄로
         # 번지면 다른 판정 항목과 구분이 안 된다.
+        #
+        # **절단은 여기까지다** (F034). 항목 본문(`items`)은 자르지 않는다 — 한 줄 요약의
+        # 예산에 판정 근거를 밀어 넣은 것이 애초에 근거가 사라진 경위다.
         clean = re.sub(r"[\x00-\x1f\x7f]", " ", args.notes)
         attempt["notes"] = clean[:2000] + ("…(절단)" if len(clean) > 2000 else "")
+    items, _ = _collect_items(args)     # 상한 위반은 `cmd_record` 가 이미 거부했다
+    if items:
+        attempt["items"] = items
     loop["attempts"].append(attempt)
     # 전이 분기는 없다 — 기록은 append, 결론은 이력 전체에서 다시 센다 (ADR-024 결정 1).
     _apply_derived(loop)
@@ -584,6 +688,28 @@ def _print_loop(loop: dict) -> None:
             extra += f" — {a['notes']}"
         print(f"    #{a.get('n','?')} {a.get('grader','?')}({a.get('kind','?')}) "
               f"→ {a.get('verdict','?')}{extra}")
+        _print_items(a)
+
+
+def _print_items(attempt: dict) -> None:
+    """한 라운드의 판정 항목 본문을 그 라운드 아래에 들여써서 출력한다 (F034).
+
+    건수(`MUST 3, SHOULD 6`)는 위 줄에 이미 있다. 여기 있는 것은 **무엇이었는가** 이고,
+    에스컬레이션을 재검토하는 Planner·Architect 가 읽을 유일한 기록이다.
+
+    이어지는 줄까지 들여쓰므로 여러 줄 항목이 다음 라운드와 섞이지 않는다 — `notes` 가
+    개행을 공백으로 바꾸던 이유를 들여쓰기로 해결한다(자르지 않고).
+    """
+    for i, item in enumerate(attempt.get("items") or [], start=1):
+        lines = item.splitlines() or [""]
+        print(f"       {i}. {lines[0]}")
+        for cont in lines[1:]:
+            print(f"          {cont}")
+    lost = attempt.get("items_unreadable")
+    if isinstance(lost, int) and not isinstance(lost, bool) and lost > 0:
+        # 조용한 0건으로 읽지 않는다 — '항목이 원래 없음' 과 '보존이 깨짐' 은 다른 사실이다.
+        print(f"       ⚠️ 읽을 수 없는 항목 {lost}건 — 항목이 없는 것이 아니라 "
+              "보존이 깨진 것이다 (재검토 근거가 비어 있다)")
 
 
 def cmd_status(args) -> int:
@@ -639,6 +765,8 @@ def cmd_self(args) -> int:
     print(f"  에스컬레이션 임계: judge revision {_ESCALATION_THRESHOLD}회 "
           f"(결정론 grader 의 revision 은 예산을 쓰지 않는다)")
     print("  상태 모델: 파생 — status/revision_count/gates_* 는 attempts 의 순수 함수 (ADR-024)")
+    print(f"  판정 근거 보존: --item 은 절단하지 않는다 (라운드당 총 {_ITEMS_BUDGET}자 상한, "
+          "넘으면 부작용 없이 거부) · --notes 는 한 줄 요약(2000자 절단)")
     return 0
 
 
@@ -659,7 +787,11 @@ def main() -> None:
     p_rec.add_argument("--verdict", required=True, help="pass|revision|fail")
     p_rec.add_argument("--must", type=int, help="MUST 미해결 건수 (judge grader)")
     p_rec.add_argument("--should", type=int, help="SHOULD 건수 (judge grader)")
-    p_rec.add_argument("--notes", help="판정 메모")
+    p_rec.add_argument("--notes", help="판정 메모 (**한 줄 요약** — 개행은 공백이 되고 2000자에서 절단)")
+    p_rec.add_argument("--item", action="append", metavar="TEXT",
+                       help="판정 항목 본문 1건 (반복 가능). MUST/SHOULD/CONSIDER 각 항목을 "
+                            "따로 넘긴다. **절단되지 않고** 개행도 보존된다 — `status` 가 "
+                            "라운드별로 다시 보여준다 (F034)")
     p_rec.add_argument("--rubric", help="루프 미개시 시 자동 개시할 rubric")
     # `--ack-escalation` 은 삭제했다 (ADR-024 결정 3). 플래그는 **자기 주장**이라
     # 판정을 낸 reviewer 가 임의 문자열 한 줄로 자기 에스컬레이션을 닫을 수 있었다.

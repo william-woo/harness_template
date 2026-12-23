@@ -7,8 +7,10 @@ test_plan_lint.py — `plan_lint.py` 의 판정이 **관측되는지** 확인한
     1. 기준선      깨끗한 문서가 0 BLOCK 인가 (거짓 차단을 잡는다)
     2. 결함 도출   기준 문서에서 **결함 하나씩을 도출**해 그 검사기가 그 문구로
                    막는가 (거짓 통과를 잡는다)
-    3. 변이 관측   `plan_lint.py` 의 BLOCK 판정을 하나씩 INFO 로 낮춰 보고,
-                   **낮춘 것을 알아채는 기대가 있는가** (관측되지 않는 판정을 잡는다)
+    3. 변이 관측   `plan_lint.py` 의 판정 라벨을 하나씩 **한 단계 낮춰** 보고,
+                   **낮춘 것을 알아채는 기대가 있는가** (관측되지 않는 판정을 잡는다).
+                   판정 자리는 `_issue` 호출에서 **AST 로 도출**한다 — 토큰을 정규식으로
+                   뽑던 판은 `_issue(checker, "BLOCK", …)` 같은 형태를 통째로 놓쳤다
 
 3층이 이 파일의 핵심이다. 1·2층만 있으면 "지금 초록" 과 "아무것도 보지 않음" 이
 구별되지 않는다 — 메인 하네스의 `tests/mutation_guard.py` 가 하는 일을, 그 도구가
@@ -30,7 +32,6 @@ import io
 import re
 import subprocess
 import tempfile
-import tokenize
 import unittest
 from pathlib import Path, PurePosixPath
 
@@ -602,6 +603,84 @@ DEFECTS = [
      _sub("### R2 — 모호한 대상이면 후보를 제시한다",
           "### R2 — 직관적으로 후보를 제시한다"),
      "PLAN-VAGUE", pl.CONCERN, "'직관적'"),
+
+    # ↓ F045 리뷰 SHOULD-2 — **INFO 판정도 관측한다.** AC4 는 '라벨 전체' 를 적었는데
+    #   변이 대상이 BLOCK·CONCERN 까지라, 아래 셋은 **전부 제거해도 스위트가 통과**했다.
+    #   `_LOWER` 를 검사기의 순서표에서 도출하는 것으로 넓혔고(INFO→PASS), 넓힌 만큼
+    #   기대를 둔다 — 넓힌 척하고 안 넓히는 것이 가장 나쁘다.
+    ("draft_의_미측정_기준선",
+     lambda text: text.replace("status: review", "status: draft")
+                      .replace("| 23% | 12% 이하 |", "| 미측정 | 12% 이하 |"),
+     "PLAN-MET", pl.INFO, "`미측정` 이다"),
+
+    ("절_제목이_표준과_다르다",
+     _sub("## 2. 가치 가설", "## 2. 가치 가정"),
+     "PLAN-SEC", pl.INFO, "절 제목이"),
+
+    ("5절을_읽지_못함",
+     lambda text: re.sub(r"(?s)(## 5\. 범위\n).*?(\n## 6\.)", r"\1\2", text, count=1),
+     "PLAN-SCOPE", pl.INFO, "5절(범위)을 읽지 못해"),
+
+    # ↓ F045 리뷰 MUST-3 — **`_RENDER_RULE` 의 반례**. 술어는 "컨테이너 접두를 벗긴
+    #   뒤 `#` 로 시작하면 읽히거나 보고된다" 인데, 헤딩 경계를 **각자 따로** 정하는
+    #   자리가 둘 더 있었다 (`_body_of` 의 `(?=^#{2,3}\s|\Z)` · `_scope_bucket` 의
+    #   `^###\s`). 같은 사실에 술어가 셋이면 반드시 갈리고, 갈린 틈이 아래 넷이다 —
+    #   **전부 판정이 0 건**이었고 전 판(F045 착수 전)에서도 그랬다. 이제 헤딩
+    #   판별은 `_heading_of` 하나이고, 아래 입력이 그것을 **양방향**으로 고정한다.
+    #
+    #   기대 문구는 '겹침'·'지표 미연결' 이라 다른 결함 도출과 같다. 그래도 둔다 —
+    #   여기서 보는 것은 판정의 존재가 아니라 **그 판정이 어느 입력에서 나는가**
+    #   (도메인)이고, 그 델타는 라벨 변이가 원리적으로 못 본다 (ADR-026 결정 17).
+    ("버킷_헤딩_레벨이_다르다",
+     _sub("### 비범위 (이번에 안 한다)\n",
+          "#### 비범위 (이번에 안 한다)\n- [R1] 겹치는 귀속\n"),
+     "PLAN-SCOPE", pl.BLOCK, "양쪽에 있다"),
+
+    ("버킷_헤딩이_목록_안에_있다",
+     _sub("### 비범위 (이번에 안 한다)\n",
+          "- ### 비범위 (이번에 안 한다)\n- [R1] 겹치는 귀속\n"),
+     "PLAN-SCOPE", pl.BLOCK, "양쪽에 있다"),
+
+    ("버킷_헤딩이_인용_안에_있다",
+     _sub("### 비범위 (이번에 안 한다)\n",
+          "> ### 비범위 (이번에 안 한다)\n- [R1] 겹치는 귀속\n"),
+     "PLAN-SCOPE", pl.BLOCK, "양쪽에 있다"),
+
+    # 노드 본문의 경계가 `_heading_of` 가 아니면, 그 아래 참조가 **윗 노드의 본문으로**
+    # 빨려 들어간다. 아래 둘은 전 판의 경계식(`self.body` 전체 × `^#{2,3}\s`)이
+    # 틀린 **두 가지 방식**이라 하나씩 둔다 — 한쪽만 되돌리는 수정이 살아남지 않게:
+    #   · `# 메모`  — 레벨 1 은 `#{2,3}` 에 안 걸린다 (조각 경계로도 안 쳤다)
+    #   · `#### 메모` — 레벨 4 도 안 걸린다 (조각 **안**이라 범위를 좁혀도 남는다)
+    ("레벨1_헤딩_뒤의_참조가_윗_노드에_빨려든다",
+     lambda text: text
+     .replace("분류 결과를 이벤트로 적재해 [M1]·[M2] 를 측정 가능하게 만든다.",
+              "분류 결과를 이벤트로 적재한다.", 1)
+     .replace("- 소관 문제: [P1]\n- 성공지표: [M1]\n- 우선순위: Must\n\n## 4.",
+              "- 소관 문제: [P1]\n- 우선순위: Must\n\n## 4.", 1)
+     .replace("## 4. 성공지표", "# 메모\n\n[M1] 은 여기서도 쓴다.\n\n## 4. 성공지표", 1),
+     "PLAN-TRACE", pl.BLOCK, "어떤 성공지표도 가리키지 않는다"),
+
+    ("레벨4_헤딩_뒤의_참조가_윗_노드에_빨려든다",
+     lambda text: text
+     .replace("분류 결과를 이벤트로 적재해 [M1]·[M2] 를 측정 가능하게 만든다.",
+              "분류 결과를 이벤트로 적재한다.", 1)
+     .replace("- 소관 문제: [P1]\n- 성공지표: [M1]\n- 우선순위: Must\n\n## 4.",
+              "- 소관 문제: [P1]\n- 우선순위: Must\n\n## 4.", 1)
+     .replace("## 4. 성공지표", "#### 메모\n\n[M1] 은 여기서도 쓴다.\n\n## 4. 성공지표", 1),
+     "PLAN-TRACE", pl.BLOCK, "어떤 성공지표도 가리키지 않는다"),
+
+    # ↓ F045 리뷰 SHOULD-1 — `\S` 가 **닫는 괄호에 걸렸다.** 표준 서식이
+    #   `해소(근거: …)` 라서, 하필 그 서식에서 "`근거:` 뒤의 **내용**을 본다" 가
+    #   거짓이었다. 빈 괄호 둘이 전부 통과했다 (실측).
+    ("근거가_빈_해소_띄어쓰기",
+     _sub("- 상태: 해소(근거: 오프라인 평가에서 3분류 정확도 0.87 — 측정 노트 ASR-EVAL-11)",
+          "- 상태: 해소(근거: )"),
+     "PLAN-ASSUME", pl.BLOCK, "근거가 없다"),
+
+    ("근거가_빈_해소_붙여쓰기",
+     _sub("- 상태: 해소(근거: 오프라인 평가에서 3분류 정확도 0.87 — 측정 노트 ASR-EVAL-11)",
+          "- 상태: 해소(근거:)"),
+     "PLAN-ASSUME", pl.BLOCK, "근거가 없다"),
 ]
 
 # ↓ F044 5차 MUST-1 — 접두 좁힘(`[A-Z]` → `_NODE_KINDS`)이 **무관측**이었다.
@@ -841,6 +920,15 @@ class CleanBaselineTest(unittest.TestCase):
                                "| 약어 | 뜻 |\n|---|---|\n"
                                "| M2M | machine-to-machine |\n"
                                "| MAU7 | 7일 활성 사용자 |\n\n"),
+            # **거짓 차단 방향** (F045 리뷰 SHOULD-3). 위 '용어 표' 는 ID 꼴 좁힘만
+            # 보고, 칸 수 좁힘은 보지 못한다 — 4절 밖의 `counted` 를 전수로 넓히면
+            # (`_looks_like_metric_row` 를 빼면) 아래 6칸 표가 통째로 막힌다.
+            # 기획 문서에서 6칸 표는 지표 표만이 아니다.
+            "4절 밖 6칸 비지표 표": ("## 6. 가정",
+                                      "| 약어 | 뜻 | 설명 | 비고 | 출처 | 기한 |\n"
+                                      "|---|---|---|---|---|---|\n"
+                                      "| DAU | 일 활성 사용자 | 하루 1회 이상 | — | "
+                                      "용어집 | 2027-01-01 |\n\n"),
             # 펜스 — 예시를 싣는 정당한 길이 막히면 하네스를 쓸 수 없다
             "물결 펜스": ("## 6. 가정",
                           "## 예시\n\n~~~\n### R9 - 예시\n"
@@ -1277,15 +1365,25 @@ class SharedSpaceTest(unittest.TestCase):
     (`_issue(…, BLOCK, …)` 가 아니다). `DefaultScanTest` 와 같은 이유로 손으로 둔다.
     """
 
+    #: 거처가 **개발 쪽**(선언이 놓인 트리) 인 배치.
     _DECL = '{"briefs": "docs/product", "writer": "planning"}'
+    #: 거처가 **기획 쪽**(하네스 자기 트리) 인 배치. 같은 선언 형식이 두 배치를
+    #: 다 표현한다 — 경로가 선언 파일 기준 상대이기 때문이다 (ADR-028 결정 1).
+    _DECL_PLAN = '{"briefs": "plan/docs/product", "writer": "planning"}'
 
     def _tree(self, tmp, *, decl=None, decl_in_harness=None, decl_above=None,
-              shared_briefs=(), own_briefs=()):
+              root_briefs=(), harness_briefs=()):
         """
         `repo/plan/` 하네스 + 그 위 `repo/` 에 선언을 둔 트리를 짓는다.
 
         `parents[2]` 깊이와 `.git` 경계를 **실제와 같게** 만든다 — 둘 중 하나라도
         흉내만 내면 통과하는 테스트가 되고, 그 통과는 아무것도 말해 주지 않는다.
+
+        brief 를 두는 자리는 **트리 이름으로** 받는다 (`root_briefs` = 선언이 놓인
+        개발 트리 · `harness_briefs` = 기획 하네스 트리). 전 판은 `shared`/`own`
+        이라고 불렀는데, 그 이름은 *거처는 늘 개발 쪽* 이라는 전제를 담고 있어서
+        거처가 기획 쪽인 배치를 **쓸 수 없게** 만들었다 — 이름이 틀린 전제를
+        감춘 자리가 MUST-1 의 사각지대였다.
         """
         repo = Path(tmp) / "repo"
         root = repo / "plan"
@@ -1302,9 +1400,9 @@ class SharedSpaceTest(unittest.TestCase):
                 (where / "shared-space.json").write_text(text, encoding="utf-8")
 
         clean = _CLEAN.read_text(encoding="utf-8")
-        for name in shared_briefs:
+        for name in root_briefs:
             (repo / "docs" / "product" / name).write_text(clean, encoding="utf-8")
-        for name in own_briefs:
+        for name in harness_briefs:
             (root / "docs" / "product" / name).write_text(clean, encoding="utf-8")
         return _load(target)
 
@@ -1320,7 +1418,7 @@ class SharedSpaceTest(unittest.TestCase):
     def test_선언이_없으면_내_트리를_본다(self):
         """단독 배치는 그대로 돈다 — 공유할 상대가 없으면 거처는 갈릴 수 없다."""
         with tempfile.TemporaryDirectory() as tmp:
-            module = self._tree(tmp, own_briefs=("a-brief.md",))
+            module = self._tree(tmp, harness_briefs=("a-brief.md",))
             briefs, writer, source = module._shared_space()
             self.assertIsNone(source, "선언이 없는데 어디선가 읽어 왔다")
             self.assertEqual("planning", writer)
@@ -1330,7 +1428,7 @@ class SharedSpaceTest(unittest.TestCase):
         """개발 트리에 brief 를 둔 배치 — 검사기가 **자기 루트 밖**을 본다."""
         with tempfile.TemporaryDirectory() as tmp:
             module = self._tree(tmp, decl=self._DECL,
-                                shared_briefs=("voice-brief.md",))
+                                root_briefs=("voice-brief.md",))
             briefs, writer, source = module._shared_space()
             self.assertEqual("repo", briefs.parent.parent.name,
                              "선언이 가리키는 개발 트리가 아니라 자기 트리를 봤다")
@@ -1346,7 +1444,7 @@ class SharedSpaceTest(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             module = self._tree(tmp, decl_above=self._DECL,
-                                own_briefs=("a-brief.md",))
+                                harness_briefs=("a-brief.md",))
             _, _, source = module._shared_space()
             self.assertIsNone(source, "git 루트 위의 선언을 주워 왔다 — 경계가 없다")
 
@@ -1414,16 +1512,115 @@ class SharedSpaceTest(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             module = self._tree(tmp, decl=self._DECL,
-                                shared_briefs=("voice-brief.md",),
-                                own_briefs=("엉뚱한-brief.md",))
+                                root_briefs=("voice-brief.md",),
+                                harness_briefs=("엉뚱한-brief.md",))
             self.assertEqual(1, self._exit(module, ["targets"]))
+
+    def test_거처가_기획_쪽이어도_반대쪽_미끼를_잡는다(self):
+        """
+        **MUST-1 이 고발한 사각지대.**
+
+        `--shared planning` 배치에서는 거처(`plan/docs/product`)가 곧 하네스
+        자기 트리다. 전 판의 `_strays` 는 자기 트리 하나만 훑었으므로 `own ==
+        briefs` 로 **즉시 빈 목록**이었고, 개발 루트에 남은 미끼는 원리적으로
+        안 걸렸다. 그 배치의 `targets` 는 미끼가 있는데도 exit 2('문서 없음 —
+        정상')를 냈고, 인계 게이트는 규칙대로 **아무 출력 없이 통과**했다.
+
+        게이트가 **배치에 따라 꺼진다**는 것이 문제의 전부다. 꺼진 쪽은 초록과
+        구별되지 않는다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL_PLAN,
+                                harness_briefs=("voice-brief.md",),
+                                root_briefs=("미끼-brief.md",))
+            self.assertEqual(
+                1, self._exit(module, ["targets"]),
+                "거처가 기획 쪽인 배치에서 반대쪽 미끼를 못 봤다 — exit 2 면 "
+                "부르는 쪽의 '문서 없음(정상)' 분기로 흘러들어 조용히 통과한다")
+            self.assertEqual(
+                1, self._exit(module, ["check", "--strict"]),
+                "`targets` 만 고치면 직접 부르는 사람은 여전히 2 를 본다")
+
+    def test_두_배치_모두에서_미끼와_정상을_가른다(self):
+        """
+        **양성·음성을 배치마다 짝으로** 고정한다.
+
+        한쪽 배치만 보면 '지금 초록' 과 '그 배치에서는 판정이 아예 안 일어남' 이
+        구별되지 않는다. 그래서 거처를 개발 쪽·기획 쪽으로 각각 두고, 같은
+        미끼를 심었을 때와 심지 않았을 때를 **같은 테스트 안에서** 대조한다.
+        음성(미끼 없음)이 빠지면 "늘 1 을 내는" 변이가 살아남는다.
+        """
+        배치 = {
+            # 이름: (선언, 거처에 두는 brief, 반대쪽에 두는 brief)
+            "develop": (self._DECL, "root_briefs", "harness_briefs"),
+            "planning": (self._DECL_PLAN, "harness_briefs", "root_briefs"),
+        }
+        for name, (decl, home, other) in 배치.items():
+            with self.subTest(배치=name, 미끼="없음"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    module = self._tree(tmp, decl=decl,
+                                        **{home: ("voice-brief.md",)})
+                    self.assertEqual(
+                        0, self._exit(module, ["targets"]),
+                        "미끼가 없는데 막았다 — 늘 막는 게이트는 꺼진다")
+            with self.subTest(배치=name, 미끼="있음"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    module = self._tree(tmp, decl=decl,
+                                        **{home: ("voice-brief.md",),
+                                           other: ("미끼-brief.md",)})
+                    self.assertEqual(
+                        1, self._exit(module, ["targets"]),
+                        "반대쪽 미끼를 못 봤다 — 이 배치에서 판정이 꺼져 있다")
+
+    def test_대상과_미끼가_같은_술어로_골라진다(self):
+        """
+        '무엇이 brief 인가' 의 사본을 둘 두지 않는다 (리뷰 SHOULD-5).
+
+        전 판은 `_targets` 와 `_strays` 가 **각자** `glob("*.md")` 를 적고 있었다.
+        한쪽만 좁히면 그 사이의 문서는 **대상도 미끼도 아니다** — 거처에 있으면
+        판정을 안 받고, 밖에 있으면 미끼로도 안 걸린다. 그래서 `-brief.md` 가
+        아닌 이름을 양쪽에 두고 **같은 답**을 요구한다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL, root_briefs=("notes.md",))
+            self.assertEqual(
+                ["notes.md"], [p.name for p in module._targets(None)],
+                "거처의 `-brief.md` 아닌 문서를 대상에서 빠뜨렸다")
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self._tree(tmp, decl=self._DECL,
+                                root_briefs=("voice-brief.md",),
+                                harness_briefs=("notes.md",))
+            self.assertEqual(
+                1, self._exit(module, ["targets"]),
+                "같은 이름이 거처 밖에 있을 때는 미끼로 안 봤다 — 두 술어가 갈렸다")
+
+    def test_brief_의_glob_이_코드에_하나다(self):
+        """
+        위 대조가 **우연히** 맞는 상태를 막는다 — 술어가 코드에 하나여야 한다.
+
+        행동 테스트만 두면 두 자리에 같은 glob 을 적어도 통과한다. 그 상태는
+        오늘은 맞고 내일 한쪽만 고쳐지는 날 갈린다 (이 리포의 반복 결함).
+        """
+        sites = []
+        for node in ast.walk(ast.parse(_PLAN_LINT.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef):
+                for inner in ast.walk(node):
+                    if (isinstance(inner, ast.Call)
+                            and isinstance(inner.func, ast.Attribute)
+                            and inner.func.attr == "glob" and inner.args):
+                        for text in _literals(inner.args[0]):
+                            sites.append((node.name, text))
+        self.assertEqual(
+            [("_briefs_in", "*.md")], sorted(set(sites)),
+            "brief 를 고르는 glob 이 한 자리가 아니다 — 대상과 미끼가 각자 "
+            f"고르면 그 사이의 문서는 아무도 안 본다: {sorted(set(sites))}")
 
     def test_README_는_미끼가_아니다(self):
         """템플릿까지 미끼로 치면 조립 직후가 늘 BLOCK 이고, 늘 막는 게이트는 꺼진다."""
         with tempfile.TemporaryDirectory() as tmp:
             module = self._tree(tmp, decl=self._DECL,
-                                shared_briefs=("voice-brief.md",),
-                                own_briefs=("README.md",))
+                                root_briefs=("voice-brief.md",),
+                                harness_briefs=("README.md",))
             self.assertEqual(0, self._exit(module, ["targets"]))
 
     def test_배치_결함은_문서_없음과_다른_코드다(self):
@@ -1558,6 +1755,10 @@ class SyncStateTest(unittest.TestCase):
         """
         오프라인·upstream 없음을 BLOCK 으로 묶으면 비행기에서 게이트가 꺼진다.
         통과로 묶으면 게이트가 거짓말을 한다. 그래서 **셋째 코드**가 있다.
+
+        여기서 보는 것은 셋 중 **upstream 없음** 갈래다 — 나머지 둘(오프라인 ·
+        git 아님)은 아래 두 테스트가 각각 본다. 한 테스트로 묶으면 갈래 하나가
+        조용히 0 으로 바뀌어도 나머지가 가려 준다.
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "solo"
@@ -1569,6 +1770,57 @@ class SyncStateTest(unittest.TestCase):
             self.assertEqual(2, self._exit(self._module(root),
                                            ["sync-state", "--fetch"]),
                              "upstream 이 없는데 0 이나 1 을 냈다")
+
+    def test_원격에_닿지_못하면_확인_불가다(self):
+        """
+        **오프라인 갈래** — upstream 은 있는데 `fetch` 가 실패한다.
+
+        이 갈래가 조용히 0 이 되면 비행기·사내망에서 돌린 인계가 *내 사본*을
+        원격이라고 믿고 초록을 낸다. 1 이 되면 네트워크 없는 날 게이트가 늘
+        막히고, **늘 막는 게이트는 꺼진다**. 그래서 2 여야 한다.
+
+        원격을 **지우지 않고 주소만** 닿지 못하는 곳으로 돌린다 — 파일을 지우면
+        '원격이 사라진 리포' 라는 다른 사실을 재게 된다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            _pc_a, pc_b = self._two_pcs(tmp)
+            self._git("remote", "set-url", "origin",
+                      str(Path(tmp) / "닿지-않는-원격.git"), cwd=pc_b)
+            module = self._module(pc_b)
+            self.assertEqual(
+                2, self._exit(module, ["sync-state", "--fetch"]),
+                "fetch 가 실패했는데 0(최신) 이나 1(뒤처짐) 을 냈다 — 둘 다 "
+                "확인하지 못한 것을 확인했다고 말하는 것이다")
+            # `--fetch` 없이 부르면 '마지막으로 가져온 시점 기준' 으로 말할 수
+            # 있다 — 네트워크를 쓰지 않으므로 여기선 판정이 선다 (ADR-028 결정 6).
+            self.assertEqual(
+                0, self._exit(module, ["sync-state"]),
+                "fetch 없이 부르는 길까지 막혔다 — 그러면 에이전트의 일상 조회가 "
+                "네트워크에 묶인다")
+
+    def test_git_리포가_아니면_확인_불가다(self):
+        """
+        **git 아님 갈래** — 공유 공간이 리포 밖이다 (NFS·내려받은 사본 등).
+
+        여기서도 0 으로 때우면 게이트가 거짓말을 하고, 1 로 때우면 git 을 쓰지
+        않는 배치에서 인계가 영영 막힌다. 두 쪽 다 게이트를 못 쓰게 만든다.
+
+        `.git` 을 **빈 디렉토리로** 둔다 — 선언을 훑는 경계(`_declarations`)는
+        생기지만 git 리포는 아니다. 경계가 없으면 테스트가 돌아가는 머신의 상위
+        디렉토리를 주워 와서 무엇을 재는지 알 수 없게 된다.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            if subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=tmp,
+                              capture_output=True).returncode == 0:
+                self.skipTest("임시 디렉토리가 이미 git 리포 안이다 — '리포 밖' 을 "
+                              "만들 수 없으므로 재는 것이 달라진다")
+            root = Path(tmp) / "nogit"
+            root.mkdir()
+            self._harness(root)
+            (root / ".git").mkdir()     # 훑기 경계만 — 리포는 아니다
+            self.assertEqual(
+                2, self._exit(self._module(root), ["sync-state", "--fetch"]),
+                "공유 공간이 git 리포 밖인데 0 이나 1 을 냈다")
 
 
 def _is_wiring_copy(rel: str) -> bool:
@@ -1817,155 +2069,199 @@ class WiringTest(unittest.TestCase):
 # 3층 — 변이 관측 (도출 도구는 여기 하나다)
 # ---------------------------------------------------------------------------
 
-#: 판정 라벨을 내는 **두 가지 문법**. 하나만 보면 다른 쪽이 통째로 안 보인다 —
-#: 첫 판에 삼항(`label = BLOCK if strict else …`)을 빠뜨려 `미측정` 판정이
-#: 변이 대상에서 빠졌다.
-#: 가로 공백만 쓴다 — `\s+` 는 개행을 포함해서 `label = BLOCK` 다음 **줄**이
-#: `if` 로 시작하면 그것까지 변이 지점으로 잡고, 그 변이는 아무 기대도 깨지
-#: 않아 **거짓 생존**으로 보고된다 (F044 리뷰 실측 `#26 ~603행`).
-#:
-#: **이 둘이 전부인지는 `LabelTokenInventoryTest` 가 따로 지킨다** — 여기에
-#: 문법을 더하는 것으로는 셋째 문법의 구멍이 닫히지 않기 때문이다 (F045 AC5).
-_LABEL_FORMS = (
-    re.compile(r"_issue\(\s*checker,\s*(BLOCK|CONCERN)"),   # 직접 호출
-    re.compile(r"\b(BLOCK|CONCERN)(?=[ \t]+if[ \t])"),      # 삼항으로 고르는 라벨
-)
-#: 한 단계 낮춘다 — BLOCK→INFO 처럼 크게 낮추면 생존이 어려워 관측이 헐거워진다
-_LOWER = {pl.BLOCK: pl.CONCERN, pl.CONCERN: pl.INFO}
-_LABEL_TOKEN_RE = re.compile(r"\b(BLOCK|CONCERN)\b")
+#: 판정 라벨의 **이름**. 값과 이름이 같으므로(`BLOCK = "BLOCK"`) 검사기의 순서표에서
+#: 도출한다 — 손 목록을 두면 라벨이 늘 때 조용히 낡는다. 이름을 바꿔 값만 남기면
+#: 그 자리는 '풀리지 않는 라벨 인자' 로 **걸린다** (조용히 빠지지 않는다).
+_LABEL_NAMES = frozenset(pl._ORDER)
+
+#: 한 단계 낮춘다 — **순서표에서 도출한다** (F045 AC4 의 '라벨 전체').
+#: 전 판은 `{BLOCK: CONCERN, CONCERN: INFO}` 를 손으로 적었고, 그래서 INFO 판정
+#: 셋(미측정 draft · 절 제목 불일치 · 5절 못 읽음)이 관측 밖이었다 — '라벨 전체로
+#: 넓혔다' 는 주장이 문면에서만 참이었다. 가장 낮은 라벨(PASS)은 더 낮출 자리가
+#: 없어 빠진다. 한 단계만 낮추는 이유: 작은 변이일수록 생존이 쉬워 관측이 엄격해진다.
+_RANKED = sorted(pl._ORDER, key=pl._ORDER.get)
+_LOWER = {label: _RANKED[index + 1] for index, label in enumerate(_RANKED[:-1])}
 
 
-def _label_spots(source: str) -> list:
-    """소스에서 판정 라벨 리터럴의 `(위치, 라벨)` 을 **도출**한다."""
-    spots = {(match.start(1), match.group(1))
-             for pattern in _LABEL_FORMS for match in pattern.finditer(source)}
-    return sorted(spots)
-
-
-def _string_and_comment_spans(source: str) -> list:
-    """문자열·주석 토큰의 `(시작, 끝)` 오프셋 — 문면에 적힌 라벨을 가려내려고."""
+def _line_starts(source: str) -> list:
+    """각 줄의 시작 오프셋."""
     starts, pos = [], 0
     for line in source.splitlines(keepends=True):
         starts.append(pos)
         pos += len(line)
-    spans = []
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type in (tokenize.STRING, tokenize.COMMENT):
-            spans.append((starts[token.start[0] - 1] + token.start[1],
-                          starts[token.end[0] - 1] + token.end[1]))
-    return spans
+    return starts
 
 
-def _classify_label_tokens(source: str) -> dict:
+def _offset_of(node, source: str, starts: list) -> int:
+    """AST 노드의 **문자** 오프셋.
+
+    `col_offset` 은 UTF-8 **바이트** 열이다 — 한글이 앞에 있는 줄에서는 글자
+    수와 다르고, 그대로 쓰면 변이가 엉뚱한 자리를 덮어쓴다.
     """
-    소스의 `BLOCK`·`CONCERN` 토큰을 **전수 분류**한다 — `{행: 분류}`.
+    begin = starts[node.lineno - 1]
+    line = source[begin:].split("\n", 1)[0]
+    return begin + len(line.encode()[:node.col_offset].decode())
 
-    네 자리뿐이다: **변이 지점**(판정을 내는 자리) · **비교**(이미 난 판정을
-    읽는 자리 — 동등 비교·집계·출력) · **상수 정의** · **문서·주석**.
-    어디에도 안 들면 `None` 이고, 그 행이 곧 '관측 밖에서 판정을 내는 자리' 다.
 
-    한 행에 토큰이 여럿이면 **미분류가 이긴다** — 분류된 하나가 미분류를 덮으면
-    세는 것이 아니라 가리는 것이 된다.
+def _label_names_of(expr, scope: dict):
     """
-    spots = {spot for spot, _ in _label_spots(source)}
-    spans = _string_and_comment_spans(source)
-    tuples = [found.span() for found in _LABEL_TUPLE_RE.finditer(source)]
-    per_line: dict = {}
-    for found in _LABEL_TOKEN_RE.finditer(source):
-        offset, label = found.start(), found.group(1)
-        line = source[:offset].count("\n") + 1
-        per_line.setdefault(line, []).append(
-            _classify_one(source, offset, label, spots, spans, tuples))
-    return {line: (None if None in kinds else kinds[0])
-            for line, kinds in per_line.items()}
+    라벨 인자를 **라벨 이름 노드들**로 푼다. 풀지 못하면 None.
 
+    푸는 것은 둘뿐이다:
 
-#: 라벨만으로 된 리터럴 튜플 — 출력 순서(`(BLOCK, CONCERN, INFO, PASS)`)를 적는 자리.
-#: '쉼표 앞뒤' 로 느슨하게 보면 `_issue("PLAN-X", BLOCK, …)` 같은 **판정 자리**까지
-#: 비교로 삼켜 버린다 (음성 대조가 실제로 그것을 잡았다).
-_LABELS = "BLOCK|CONCERN|INFO|PASS"
-_LABEL_TUPLE_RE = re.compile(rf"\((?:{_LABELS})(?:,[ \t]*(?:{_LABELS}))*\)")
+    - 라벨 상수 그대로 — `_issue(checker, BLOCK, …)`
+    - **등재된 지역 변수** — 같은 함수 안의 대입이고 그 식이 라벨 이름들로만 된 것
+      (`label = BLOCK if strict else (CONCERN if … else INFO)`)
 
-
-def _classify_one(source: str, offset: int, label: str,
-                  spots: set, spans: list, tuples: list) -> str | None:
-    """토큰 하나의 자리. 분류 규칙을 늘릴 때는 **사유와 함께** 늘린다."""
-    if offset in spots:
-        return "변이 지점"
-    start = source.rfind("\n", 0, offset) + 1
-    end = source.find("\n", offset)
-    line_text = source[start:end if end != -1 else len(source)]
-    if re.match(rf"\s*(?:{_LABELS}|_ORDER)\s*=", line_text):
-        return "상수 정의"
-    if any(begin <= offset < stop for begin, stop in spans):
-        return "문서·주석"
-    before = source[max(0, offset - 40):offset]
-    if re.search(r"(==|!=)[ \t]*$", before):
-        return "비교"                      # `r["label"] == BLOCK`
-    if (before.endswith("[")
-            and source[offset + len(label):offset + len(label) + 1] == "]"):
-        return "비교"                      # `counts[BLOCK]` — 집계 인덱싱
-    if any(begin <= offset < stop for begin, stop in tuples):
-        return "비교"                      # `(BLOCK, CONCERN, INFO, PASS)` — 출력 순서
+    그 밖(문자열 · 구독 · 순회 변수 · 호출)은 **등재가 아니다.** 그런 형태로
+    리팩터하면 변이가 그 판정을 못 보기 때문이다 — 추출 정규식이 그랬고, 그래서
+    판정을 `_issue(checker, "BLOCK", …)` 로 바꾸고 결함 도출을 지우는 것만으로
+    스위트가 **전부 통과**했다 (F045 리뷰 MUST-1 실측).
+    """
+    if isinstance(expr, ast.Name):
+        if expr.id in _LABEL_NAMES:
+            return [expr]
+        value = scope.get(expr.id)
+        # 한 번만 따라간다 — 변수에서 변수로 이어지는 사슬은 '등재' 가 아니다
+        return None if value is None else _label_names_of(value, {})
+    if isinstance(expr, ast.IfExp):
+        picked = [_label_names_of(part, scope) for part in (expr.body, expr.orelse)]
+        return None if None in picked else picked[0] + picked[1]
     return None
+
+
+def _issue_sites(source: str) -> tuple:
+    """
+    판정이 나는 자리를 **토큰이 아니라 AST 에서** 도출한다 (F045 AC5 / 리뷰 MUST-1).
+
+    돌려주는 것은 셋이다:
+
+    - **변이 자리** `[(오프셋, 라벨)]` — 한 단계 낮출 수 있는 라벨 이름의 위치
+    - **위반** `[(행, 사유)]` — 라벨 인자를 풀지 못한 `_issue` 호출
+    - **푼 방식** `[(행, 방식)]` — 도출이 공회전하지 않는지 보려고
+
+    토큰을 분류하던 전 판은 두 군데서 샜다: 문자열 안의 라벨을 '문서·주석' 으로,
+    `[BLOCK][0]`·`(BLOCK)`·튜플 순회를 '비교' 로 읽었다. 분류 규칙을 늘리는 것으로는
+    닫히지 않는다 — **문법은 또 생긴다.** 그래서 '판정을 내는 호출' 쪽에서 센다.
+    """
+    starts = _line_starts(source)
+    spots, bad, resolved = set(), [], []
+
+    def visit(node, scope):
+        if isinstance(node, ast.FunctionDef):
+            scope = {target.id: inner.value
+                     for inner in ast.walk(node) if isinstance(inner, ast.Assign)
+                     for target in inner.targets if isinstance(target, ast.Name)}
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "_issue"):
+            arg = (node.args[1] if len(node.args) > 1 else
+                   next((kw.value for kw in node.keywords if kw.arg == "label"), None))
+            if arg is None:
+                bad.append((node.lineno, "라벨 인자가 없다"))
+            else:
+                found = _label_names_of(arg, scope)
+                if found is None:
+                    bad.append((arg.lineno,
+                                f"라벨 인자가 {type(arg).__name__} 다 — 라벨 상수도 "
+                                "등재된 지역 변수도 아니라 변이가 이 판정을 못 본다"))
+                else:
+                    resolved.append((arg.lineno, "라벨 상수"
+                                     if isinstance(arg, ast.Name)
+                                     and arg.id in _LABEL_NAMES else "등재된 지역 변수"))
+                    spots.update((_offset_of(name, source, starts), name.id)
+                                 for name in found if name.id in _LOWER)
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(ast.parse(source), {})
+    return sorted(spots), sorted(bad), sorted(resolved)
+
+
+def _label_key_sites(source: str) -> list:
+    """
+    `_issue` **밖**에서 판정 dict 의 `"label"` 키를 **쓰는** 자리 — `[(행, 사유)]`.
+
+    위 도출은 '`_issue` 를 부르는 판정' 만 본다. 그래서 반대쪽을 함께 막는다:
+    판정 dict 를 손으로 짓거나 라벨을 나중에 갈아끼우면 같은 구멍이 다시 난다.
+    **읽는 것**(`r["label"] == BLOCK`)은 그대로 둔다 — 집계·출력이 그것을 쓴다.
+    """
+    out = []
+
+    def visit(node, inside):
+        here = inside or (isinstance(node, ast.FunctionDef) and node.name == "_issue")
+        if not here:
+            if isinstance(node, ast.Dict):
+                out.extend((node.lineno, "dict 리터럴에 `label` 키")
+                           for key in node.keys
+                           if isinstance(key, ast.Constant) and key.value == "label")
+            if (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store)
+                    and isinstance(node.slice, ast.Constant)
+                    and node.slice.value == "label"):
+                out.append((node.lineno, '`["label"] =` 대입'))
+        for child in ast.iter_child_nodes(node):
+            visit(child, here)
+
+    visit(ast.parse(source), False)
+    return sorted(out)
 
 
 # ---------------------------------------------------------------------------
 # 줄머리 표식 판별식의 도출 (ADR-026 결정 20 / F045 AC8 ①)
 # ---------------------------------------------------------------------------
 
-#: 선택적인 것들 — 이것들을 건너뛴 **첫 리터럴 문자**가 그 식이 묻는 표식이다
-_MARK_SKIP_RE = re.compile(
-    r"\[[^\]]*\](?:[*+?]|\{\d*,?\d*\})?"    # 문자 클래스
-    r"|\\s[*+?]?"                            # 공백류
-    r"|\\\*[*+?]?"                           # 리터럴 `*`
-    r"|[ \t](?:\{\d*,?\d*\})?"               # 리터럴 공백 (+ 반복)
-    r"|\(\?[:=!]|\(")                        # 그룹 열기 — 안을 들여다본다
-_MARK_KINDS = {"#": "헤딩", "|": "행", "`": "펜스", "~": "펜스"}
+#: 렌더 표식 — 이 글자를 **품은** 리터럴은 전부 목록에 든다.
+_MARKS = ("#", "|", "`", "~")
 
 
-def _first_mark(pattern: str) -> str:
-    """`^` 뒤에서 **처음 요구되는 리터럴 문자**."""
-    body = pattern[1:]
-    while True:
-        found = _MARK_SKIP_RE.match(body)
-        if not found or not found.group(0):
-            break
-        body = body[found.end():]
-    return (body[1:] if body.startswith("\\") else body)[:1]
+def _literals(node) -> list:
+    """상수 문자열 · f-string 의 상수 조각 · **튜플 원소**를 평탄하게 돌려준다.
+
+    튜플을 버리면 `line.startswith(("#", "|"))` 가 통째로 안 보인다 (리뷰 MUST-2).
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.JoinedStr):
+        return ["".join(part.value for part in node.values
+                        if isinstance(part, ast.Constant)
+                        and isinstance(part.value, str))]
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return [text for element in node.elts for text in _literals(element)]
+    return []
 
 
 def _mark_inventory(source: str) -> dict:
     """
-    소스에서 **줄머리 표식 판별식**을 도출한다 — `{(이름, 종류): 행}`.
+    소스의 **줄머리 표식 리터럴**을 전수로 도출한다 — `{(이름, 리터럴): 행}`.
 
-    도메인은 `^` 로 시작하는 정규식 패턴과 `.startswith(…)` 다. 이름은 모듈
-    수준이면 변수명, 함수 안이면 함수명이라 **행 번호에 기대지 않는다** (행으로
+    도메인은 `re.*` 의 첫 인자와 `.startswith(…)` 의 인자다 (AC8 ① 이 선언한 그것).
+    거르는 기준은 **표식을 품었는가** 하나다 — 전 판은 `^` 뒤에서 '처음 요구되는
+    리터럴 문자' 를 손 정규식으로 **추측**했고, 그래서 선언한 도메인 안에서조차
+    셋이 샜다 (리뷰 MUST-2 실측, 셋 다 `58 OK`):
+
+    - `line.startswith(("#", "|"))` — 튜플 인자를 버렸다
+    - `re.compile(r"^\\s{0,3}#{1,6}[ \\t]")` — `\\s{0,3}` 의 반복 지정자에서 멈췄다
+    - `re.compile(r"(?m)^#{3,}")` — `^` 로 시작하지 않아 도메인 밖으로 읽혔다
+
+    정규식의 뜻을 맞히는 일은 정규식 엔진의 몫이지 도출기의 몫이 아니다.
+    맞히려 들면 **맞히지 못한 형태가 조용히 샌다** — 그것이 세 라운드의 모양이었다.
+    대가로 교대(`|`)·문자 집합의 `#` 처럼 표식이 아닌 리터럴도 목록에 드는데,
+    그것은 `_EXPECTED_MARKS` 에 **사유와 함께** 등재해 둔다. 지나치게 많이 보는
+    쪽은 등재로 처분되지만, 적게 보는 쪽은 아무도 모른다.
+
+    이름은 모듈 수준이면 변수명, 함수 안이면 함수명이다. **리터럴을 키에 함께**
+    두므로 같은 함수에 판별식이 하나 늘어도 새 키가 되어 걸린다 (행 번호로
     고정하면 윗줄 하나만 늘어도 기대가 낡는다).
     """
     found: dict = {}
 
-    def literal(node):
-        """상수 문자열 또는 f-string 의 **상수 조각**을 이어 돌려준다."""
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
-        if isinstance(node, ast.JoinedStr):
-            return "".join(part.value for part in node.values
-                           if isinstance(part, ast.Constant)
-                           and isinstance(part.value, str))
-        return None
-
-    def pattern_of(node):
-        """이 호출이 묻는 줄머리 패턴 (아니면 None)."""
+    def asked(node) -> list:
+        """이 호출이 묻는 리터럴들 (아니면 빈 목록)."""
         func = node.func
         if not isinstance(func, ast.Attribute) or not node.args:
-            return None
+            return []
         if isinstance(func.value, ast.Name) and func.value.id == "re":
-            return literal(node.args[0])
-        if func.attr == "startswith":
-            arg = literal(node.args[0])
-            return None if arg is None else "^" + arg
-        return None
+            return _literals(node.args[0])
+        return _literals(node.args[0]) if func.attr == "startswith" else []
 
     def visit(node, scope, inside):
         name, nested = scope, inside
@@ -1975,11 +2271,9 @@ def _mark_inventory(source: str) -> dict:
                 and isinstance(node.targets[0], ast.Name)):
             name = node.targets[0].id
         if isinstance(node, ast.Call):
-            pattern = pattern_of(node)
-            if pattern and pattern.startswith("^"):
-                kind = _MARK_KINDS.get(_first_mark(pattern))
-                if kind:
-                    found[(name, kind)] = node.lineno
+            for text in asked(node):
+                if any(mark in text for mark in _MARKS):
+                    found[(name, text)] = node.lineno
         for child in ast.iter_child_nodes(node):
             visit(child, name, nested)
 
@@ -1987,17 +2281,22 @@ def _mark_inventory(source: str) -> dict:
     return found
 
 
-#: 판별식의 **전수 목록과 역할**. 늘면 `LineMarkInventoryTest` 가 그 이름으로 실패한다.
-#: '읽는다' 는 여럿일 수 있다 (노드 본문·범위 버킷은 다른 것을 읽는다). **'보인다' 는
-#: 종류마다 하나여야 한다** — 둘이면 갈리고, 갈린 틈이 곧 '렌더되는데 안 보이는 줄' 이다.
+#: 표식 리터럴의 **전수 목록과 역할**. 늘면 `LineMarkInventoryTest` 가 그 이름으로
+#: 실패한다. '읽는다' 는 여럿일 수 있다. **'보인다' 는 표식마다 하나여야 한다** —
+#: 둘이면 갈리고, 갈린 틈이 곧 '렌더되는데 안 보이는 줄' 이다.
+#:
+#: '표식 아님' 은 정규식 **교대**(`|`)나 문자 집합 안의 글자라 줄머리를 묻지 않는
+#: 리터럴이다. 도출기가 뜻을 맞히지 않기로 한 대가이고, 여기 적어 두는 것이
+#: 그 대가를 치르는 방식이다 — 맞히게 만들면 맞히지 못한 형태가 다시 샌다.
 _EXPECTED_MARKS = {
-    ("_HEADING_LINE_RE", "헤딩"): "보인다",
-    ("_ROW_LINE_RE", "행"): "보인다",
-    ("_NODE_RE", "헤딩"): "읽는다",
-    ("_METRIC_ROW_RE", "행"): "읽는다",
-    ("_body_of", "헤딩"): "읽는다",
-    ("_scope_bucket", "헤딩"): "읽는다",
-    ("_FENCE_RE", "펜스"): "펜스",
+    ("_HEADING_LINE_RE", r"^(#+)[ \t]*(.*)$"): "보인다",
+    ("_ROW_LINE_RE", r"^\|"): "보인다",
+    ("_NODE_RE", r"^###[ \t]+([A-Z])(\d+)[ \t]+—[ \t]*(.*)$"): "읽는다",
+    ("_METRIC_ROW_RE", r"^\|[ \t]*(M\d+)[ \t]*\|(.+)$"): "읽는다",
+    ("_FENCE_RE", r"^ {0,3}(`{3,}|~{3,})(.*)$"): "펜스",
+    ("_CONTAINER_RE", r"^(?:[ \t]*(?:>|[-*+][ \t]|\d+[.)][ \t]))*[ \t]*"): "접두",
+    ("_QUALIFIER_RE", r"(이하|이상|미만|초과|까지|내외|±|<=|>=|<|>|~|\+|-)"): "표식 아님",
+    ("check_sec", r"[\s\-*·]*(TBD|TODO|작성\s*예정|미정)[\s.\-*·]*"): "표식 아님",
 }
 
 
@@ -2009,13 +2308,19 @@ class MutationObservationTest(unittest.TestCase):
     """
     판정을 하나씩 **낮춰 보고**, 낮춘 것을 알아채는 기대가 있는지 본다.
 
-    변이는 손으로 고르지 않는다 — 판정 라벨 리터럴을 차례로 **한 단계 낮춘다**
-    (BLOCK→CONCERN, CONCERN→INFO). 판정 지점이 늘면 변이도 자동으로 는다.
+    변이는 손으로 고르지 않는다 — `_issue` 호출의 라벨 자리를 **AST 에서 도출해**
+    차례로 한 단계 낮춘다 (BLOCK→CONCERN→INFO→PASS). 판정이 늘면 변이도 따라 는다.
     `tests/mutation_guard.py` 가 `lint.py` 전용이라 여기서 자립적으로 한다.
 
     **대상이 BLOCK 이 아니라 라벨 전체다** (F045 AC4). 전 판은 BLOCK 리터럴만
     걸고 기대도 BLOCK 만 읽어서, CONCERN 판정 일곱이 **전부 제거돼도 통과**했다.
+    그 뒤 CONCERN 까지만 넓힌 판에서는 INFO 판정 셋이 같은 이유로 관측 밖이었다 —
+    지금은 `_LOWER` 를 검사기의 순서표에서 도출하므로 '라벨 전체' 가 사실이다.
     한 단계만 낮추는 이유: 작은 변이일수록 생존이 쉬우므로 관측이 더 엄격해진다.
+
+    **도출이 정규식이 아니라 AST 인 것이 요점이다** (리뷰 MUST-1). 정규식이던
+    전 판에서는 판정을 `_issue(checker, "BLOCK", …)` 로 리팩터하고 결함 도출을
+    지우는 것만으로 그 판정이 관측에서 조용히 빠졌다 — 스위트는 `58 OK` 였다.
     """
 
     def _apply(self, source: str, spot: int, label: str) -> str:
@@ -2032,9 +2337,9 @@ class MutationObservationTest(unittest.TestCase):
         """라벨을 하나씩 낮추고, 알아채는 기대가 없으면 그 행으로 실패한다."""
         source = _PLAN_LINT.read_text(encoding="utf-8")
         clean = _CLEAN.read_text(encoding="utf-8")
-        spots = _label_spots(source)
+        spots, _bad, _resolved = _issue_sites(source)
         self.assertGreater(len(spots), 0,
-                           "변이 대상을 0 건 찾았다 — 추출 정규식이 코드와 어긋났다. "
+                           "변이 대상을 0 건 찾았다 — 도출이 코드와 어긋났다. "
                            "'대상 0' 은 '생존 0' 이 아니다")
 
         survivors = []
@@ -2076,60 +2381,97 @@ class MutationObservationTest(unittest.TestCase):
             + "\n".join(f"  #{i} {lb}→{_LOWER[lb]} ~{ln}행" for i, lb, ln in survivors))
 
 
-class LabelTokenInventoryTest(unittest.TestCase):
+class LabelSiteInventoryTest(unittest.TestCase):
     """
-    소스의 판정 라벨 토큰이 **전수 분류**되는가 (F045 AC5).
+    판정이 나는 자리가 **전수로 도출되는가** (F045 AC5 / 리뷰 MUST-1).
 
-    추출 정규식을 늘리는 것으로는 닫히지 않는 결함이다 — `BLOCK` 을 내는 **셋째
-    문법**(`_issue("PLAN-X", BLOCK` · 키워드 인자 · dict 리터럴 · 인덱싱)이
-    추출기 밖이면, 기존 판정을 그 형태로 리팩터하고 결함 도출을 지우는 것만으로
-    **관측에서 조용히 빠진다** (실측: 그 형태로 새 판정 다섯을 넣어도 전부 OK).
+    추출 정규식을 늘리는 것으로는 닫히지 않는 결함이다. 전 판은 토큰을 네 자리
+    (변이 지점 · 비교 · 상수 정의 · 문서·주석)로 **분류**했는데, 그 분류기 자신이
+    판정 자리를 삼켰다 — 문자열 안의 라벨은 '문서·주석' 으로, `[BLOCK][0]` 과
+    `(BLOCK)` 과 튜플 순회는 '비교' 로 읽혔다. 그래서 기존 판정을 그 형태로
+    리팩터하고 결함 도출을 지우면 스위트가 **그대로 통과**했다 (실측 `58 OK`).
 
-    그래서 '뽑히는 것' 이 아니라 **'분류되지 않는 것'** 을 센다. 네 자리 중
-    어디에도 들지 않는 토큰이 1건이라도 있으면 그 **행 번호로** 실패한다.
+    그래서 '토큰이 어느 자리인가' 가 아니라 **'판정을 내는 호출이 무엇을 주는가'**
+    를 AST 에서 센다. 두 방향이 함께 서야 닫힌다:
+
+    - ① `_issue` 의 라벨 인자가 라벨 상수도, 등재된 지역 변수도 아니면 **그 행으로** 실패
+    - ② `_issue` **밖**에서 판정 dict 의 `label` 키를 쓰는 자리가 0
     """
 
-    def test_라벨_토큰이_전부_분류된다(self):
-        """실제 소스에 미분류가 0 건인가."""
-        source = _PLAN_LINT.read_text(encoding="utf-8")
-        rows = _classify_label_tokens(source)
-        unknown = sorted(line for line, kind in rows.items() if kind is None)
+    def test_라벨_인자가_전부_라벨_상수이거나_등재된_지역변수다(self):
+        """①  풀리지 않는 라벨 인자가 1건이라도 있으면 그 행으로 실패한다."""
+        _spots, bad, _resolved = _issue_sites(_PLAN_LINT.read_text(encoding="utf-8"))
         self.assertEqual(
-            [], unknown,
-            "판정 라벨 토큰이 어느 자리로도 분류되지 않았다 — 변이 지점이면 "
-            "`_LABEL_FORMS` 에 등재하고, 아니면 분류 규칙에 사유와 함께 더한다. "
-            f"등재되지 않은 판정은 꺼져 있어도 아무도 모른다: {unknown}행")
+            [], bad,
+            "라벨 인자를 풀지 못한 `_issue` 호출이 있다 — 변이가 그 판정을 못 "
+            "보므로 꺼져 있어도 아무도 모른다. 라벨 상수를 그대로 주거나, 같은 "
+            f"함수 안에서 라벨들로만 된 식에 대입해 쓴다: {bad}")
 
-    def test_분류가_공회전하지_않는다(self):
-        """네 자리가 **전부** 실재하는가 — 하나라도 0 건이면 규칙이 낡은 것이다."""
-        source = _PLAN_LINT.read_text(encoding="utf-8")
-        seen = {kind for kind in _classify_label_tokens(source).values()}
-        for kind in ("변이 지점", "비교", "상수 정의", "문서·주석"):
-            with self.subTest(자리=kind):
-                self.assertIn(kind, seen, f"'{kind}' 로 분류된 토큰이 0 건이다")
+    def test_판정_dict_를_issue_밖에서_짓지_않는다(self):
+        """②  판정 dict 를 손으로 지으면 `_issue` 도출이 통째로 비켜간다."""
+        sites = _label_key_sites(_PLAN_LINT.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [], sites,
+            "`_issue` 밖에서 판정 dict 의 `label` 을 쓴다 — 판정을 내는 길이 "
+            f"둘이 되고, 둘째 길은 아무 변이도 받지 않는다: {sites}")
 
-    def test_분류표에_없는_새_형태는_그_행으로_걸린다(self):
+    def test_도출이_공회전하지_않는다(self):
         """
-        **음성 대조** — 셋째 문법을 심으면 미분류로 잡히는가.
+        푸는 길 **둘이 전부 실재하는가** — 하나라도 0 건이면 규칙이 낡은 것이다.
 
-        이 테스트가 없으면 분류기가 '전부 분류됨' 을 늘 돌려주는 상수 함수로
-        퇴화해도 위 테스트가 통과한다.
+        '등재된 지역 변수' 경로가 죽으면 `label = BLOCK if strict else …` 로 고르는
+        판정(미측정 세 단계)이 통째로 안 보인다. 그런데도 ① 은 통과한다 — 풀지
+        못한 호출이 '위반' 이 아니라 '없음' 이 되기 때문이다.
+        """
+        spots, _bad, resolved = _issue_sites(_PLAN_LINT.read_text(encoding="utf-8"))
+        self.assertGreater(len(spots), 0, "변이 자리를 0 건 도출했다")
+        for way in ("라벨 상수", "등재된 지역 변수"):
+            with self.subTest(방식=way):
+                self.assertIn(way, [kind for _line, kind in resolved],
+                              f"'{way}' 로 풀린 판정이 0 건이다")
+
+    def test_우회_형태를_심으면_걸리거나_변이_자리가_된다(self):
+        """
+        **음성 대조** — 추출을 피해 가던 형태들이 이제 어떻게 되는가.
+
+        닫히는 길이 둘이고, 어느 쪽인지를 형태마다 적어 둔다. `(BLOCK)` 은
+        **괄호가 AST 에 남지 않으므로** 위반이 아니라 그냥 변이 자리가 된다 —
+        그것이 닫혔다는 뜻이다. 위반으로 기대하면 통과하지 못할 기대를 적는 것이고,
+        그렇다고 안 적으면 그 형태가 닫혔는지 아무도 모른다.
         """
         source = _PLAN_LINT.read_text(encoding="utf-8")
         anchor = "def check_vague(doc: PlanDoc) -> list:"
         self.assertIn(anchor, source, "앵커가 낡았다")
-        planted = source.replace(
-            anchor,
-            'def _planted(doc):\n'
-            '    """추출기 밖의 셋째 문법 — 검사기 이름을 리터럴로 준다."""\n'
-            '    return [_issue("PLAN-X", BLOCK, doc.rel, "심은 판정")]\n\n\n'
-            + anchor, 1)
-        rows = _classify_label_tokens(planted)
-        unknown = sorted(line for line, kind in rows.items() if kind is None)
-        expected = planted[:planted.index('_issue("PLAN-X", BLOCK')].count("\n") + 1
-        self.assertEqual([expected], unknown,
-                         "심은 셋째 문법이 미분류로 걸리지 않았다 — 분류기가 "
-                         "실제로는 아무것도 보지 않는다")
+        cases = {
+            "문자열 라벨": ('    return [_issue(checker, "BLOCK", doc.rel, "심은 판정")]',
+                            "위반"),
+            "리스트 인덱싱": ('    return [_issue(checker, [BLOCK][0], doc.rel, "심은 판정")]',
+                              "위반"),
+            "튜플 상수 인덱싱": ('    _LEVELS = (BLOCK, CONCERN)\n'
+                                 '    return [_issue(checker, _LEVELS[0], doc.rel, "심")]',
+                                 "위반"),
+            "튜플 순회": ('    return [_issue(checker, level, doc.rel, "심은 판정")\n'
+                           '            for level in (BLOCK, CONCERN)]',
+                           "위반"),
+            "괄호": ('    return [_issue(checker, (BLOCK), doc.rel, "심은 판정")]',
+                     "변이 자리"),
+        }
+        for name, (body, expected) in cases.items():
+            with self.subTest(형태=name):
+                head = f"def _planted(checker, doc):\n{body}\n\n\n"
+                planted = source.replace(anchor, head + anchor, 1)
+                # 심은 **블록 전체**로 자리를 잡는다 — 이름으로 찾으면 소스 앞쪽에
+                # 비슷한 이름이 있을 때 엉뚱한 행을 잡고, 그 실패는 원인을 가린다
+                begin = planted[:planted.index(head)].count("\n") + 1
+                end = begin + head.count("\n")
+                spots, bad, _resolved = _issue_sites(planted)
+                hit = {"위반": [line for line, _why in bad],
+                       "변이 자리": [planted[:spot].count("\n") + 1
+                                     for spot, _label in spots]}
+                self.assertTrue(
+                    any(begin <= line <= end for line in hit[expected]),
+                    f"심은 '{name}' 가 {expected}로 걸리지 않았다 — 그 형태로 "
+                    f"리팩터하면 판정이 관측에서 조용히 빠진다 ({begin}~{end}행)")
 
 
 class LineMarkInventoryTest(unittest.TestCase):
@@ -2137,49 +2479,68 @@ class LineMarkInventoryTest(unittest.TestCase):
     **렌더되는 줄의 판별 지점이 하나인가** (ADR-026 결정 20 / F045 AC8 ①).
 
     '판별자를 되돌리는 변이가 죽는다' 는 그것이 관측된다는 것만 보이고 **유일하다는
-    것은 보이지 못한다**. 그래서 소스에서 줄머리 표식 판별식을 **도출**해 세고,
-    하나 늘면 그 식의 **이름으로** 실패시킨다.
+    것은 보이지 못한다**. 그래서 소스에서 표식 리터럴을 **도출**해 세고, 하나 늘면
+    그 식의 **이름으로** 실패시킨다.
 
-    도메인은 `^` 로 시작하는 정규식과 `.startswith(…)` — 즉 **줄머리 표식**을 묻는
-    자리다. 구분선 판별(`_is_table_separator`)은 줄머리 표식이 아니라 문자 집합을
-    묻는 것이라 이 도메인 밖이고, 그래서 그 함수는 이름 하나로 유지한다.
+    도메인은 `re.*` 의 첫 인자와 `.startswith(…)` 다. 거르는 기준은 표식을
+    **품었는가** 하나다 — 전 판은 `^` 뒤의 첫 리터럴 문자를 손 정규식으로
+    추측했고, 선언한 도메인 안에서조차 셋이 샜다 (리뷰 MUST-2). 구분선
+    판별(`_is_table_separator`)은 줄머리가 아니라 문자 집합을 묻는 것이라 이
+    도메인 밖이고, 그래서 그 함수는 이름 하나로 유지한다.
     """
 
-    def test_판별식_목록이_고정된다(self):
+    def test_표식_리터럴_목록이_고정된다(self):
         """**양방향** — 새 판별식이 생기면 그 이름으로, 지워지면 빈자리로 실패한다."""
         found = _mark_inventory(_PLAN_LINT.read_text(encoding="utf-8"))
         self.assertEqual(
             sorted(_EXPECTED_MARKS), sorted(found),
-            "줄머리 표식 판별식이 바뀌었다 — 늘었으면 그것이 '판별 지점이 하나' 를 "
+            "표식을 품은 리터럴이 바뀌었다 — 늘었으면 그것이 '판별 지점이 하나' 를 "
             "깨는지 먼저 보고, 의도한 변경이면 이 기대를 같은 커밋에서 고친다")
 
-    def test_보이는_쪽_판별식은_종류마다_하나다(self):
+    def test_보이는_쪽_판별식은_표식마다_하나다(self):
         """
         '읽는 쪽' 은 여럿일 수 있지만 **'보이는 쪽' 은 하나여야 한다.**
 
         보이는 쪽이 둘이면 둘은 반드시 갈리고, 갈린 틈이 곧 '렌더되는데 아무도
         안 보는 줄' 이다 — 일곱 라운드가 그 틈의 인스턴스였다.
         """
-        for kind in ("헤딩", "행"):
-            with self.subTest(종류=kind):
-                visible = sorted(name for (name, k), role in _EXPECTED_MARKS.items()
-                                 if role == "보인다" and k == kind)
+        for mark in ("#", "|"):
+            with self.subTest(표식=mark):
+                visible = sorted(name for (name, text), role in _EXPECTED_MARKS.items()
+                                 if role == "보인다" and mark in text)
                 self.assertEqual(
                     1, len(visible),
-                    f"'{kind}' 의 보이는 쪽 판별식이 {len(visible)}개다: {visible}")
+                    f"'{mark}' 의 보이는 쪽 판별식이 {len(visible)}개다: {visible}")
 
-    def test_새_판별식을_심으면_그_이름으로_걸린다(self):
-        """**음성 대조** — 도출기가 실제로 보고 있는지."""
+    def test_도출을_피해_가던_형태를_심으면_그_이름으로_걸린다(self):
+        """
+        **음성 대조** — 전 판이 흘려보낸 셋이 이제 도출되는가.
+
+        셋 다 심은 채로 스위트가 `58 OK` 였다 (리뷰 MUST-2 실측). 도출기가 코드와
+        어긋나면 '하나 늘면 그 식의 이름으로 실패한다' 는 **문면에서만** 참이 된다.
+        """
         source = _PLAN_LINT.read_text(encoding="utf-8")
         anchor = "_ROW_LINE_RE = re.compile"
         self.assertIn(anchor, source, "앵커가 낡았다")
-        planted = source.replace(
-            anchor, '_EXTRA_HEADING_RE = re.compile(r"^#{3,}")\n' + anchor, 1)
-        found = _mark_inventory(planted)
-        self.assertIn(("_EXTRA_HEADING_RE", "헤딩"), found,
-                      "새로 심은 판별식을 도출하지 못했다 — 도출기가 코드와 어긋났다")
-        self.assertNotIn(("_EXTRA_HEADING_RE", "헤딩"), _EXPECTED_MARKS,
-                         "기대 목록이 이미 그것을 품고 있다 — 음성 대조가 성립하지 않는다")
+        cases = {
+            "튜플 인자": ('def _planted(line):\n'
+                          '    return line.startswith(("#", "|"))\n\n\n',
+                          [("_planted", "#"), ("_planted", "|")]),
+            r"\s{0,3} 선행": ('_PLANTED_SPACE_RE = re.compile(r"^\\s{0,3}#{1,6}[ \\t]")\n',
+                              [("_PLANTED_SPACE_RE", r"^\s{0,3}#{1,6}[ \t]")]),
+            "인라인 플래그": ('_PLANTED_FLAG_RE = re.compile(r"(?m)^#{3,}")\n',
+                              [("_PLANTED_FLAG_RE", r"(?m)^#{3,}")]),
+        }
+        for name, (code, expected) in cases.items():
+            with self.subTest(형태=name):
+                found = _mark_inventory(source.replace(anchor, code + anchor, 1))
+                for key in expected:
+                    self.assertIn(key, found,
+                                  f"심은 '{name}' 를 도출하지 못했다 — 도출기가 "
+                                  "코드와 어긋났고, 그 어긋남은 조용하다")
+                    self.assertNotIn(key, _EXPECTED_MARKS,
+                                     "기대 목록이 이미 그것을 품고 있다 — 음성 "
+                                     "대조가 성립하지 않는다")
 
 
 if __name__ == "__main__":
